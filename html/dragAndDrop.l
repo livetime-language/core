@@ -13,6 +13,10 @@ global static class html
 	// Pressing a selected item (isSelected) drags the selected items of all lists of the group along: they leave their lists and follow it as a
 	// stack with their number, the drop preview has the size of the pressed item. They are dropped together and in their order (that of the
 	// lists, then of their items): onDrop is called for each of them, the first one goes between prev and next, each following one after the one before.
+	// A list where dropping copies an item (copies) shows that while the item is over it: the item is also drawn where it was. onDrop
+	// makes the copy. The badge at the top right of the pressed item can tell what dropping it on a list does (badge), and onDragOver
+	// tells where the item is, so the app can draw what a drop there would change.
+	// The callbacks of the list the item is over (copies, badge) may be those of its previous draw: the source list can be drawn before it.
 	// Example:
 	//     column
 	//         forDraggable stack.cards, angleWhileDragging:10
@@ -32,28 +36,41 @@ global static class html
 		                 stored bool(T it, int index) canDrop = null	// Whether the item can be dropped at index of this list (not counting the dragged items; everywhere if null). Dragged items are dropped where all of them can be, or put back where the pressed one was
 		                 stored bool(T it) isSelected = null	// Whether the item is selected: pressing a selected item drags all selected items of the group
 		                 stored string(T it, bool cmdOrCtrl) hint = null	// The html shown at the pointer while the item is dragged over this list (none if empty), cmdOrCtrl tells whether CmdOrCtrl is held
+		                 stored void(T it, int index) onDragOver = null	// The item was dragged to index of this list (not counting the dragged items), also when dragging starts in its own list
+		                 stored bool(T it, int index) copies = null	// Whether dropping the item at index of this list copies it: while it is dragged there, it is also drawn where it was
+		                 stored string(T it, int index) badge = null	// The text at the top right of the pressed item while it is over index of this list (none if empty), by default the number of dragged items if there are several
 		                 Style hintStyle = {padding:{topAndBottom:2 leftAndRight:6}, borderRadius:4, fontSize:12, color:#ffffff, backgroundColor:#303030}	// The style of the hint
 		                 SourceCodeLocation location
-		ItemDropZone<T> zone = {element:parentNode, before:currentNode ? currentNode.previousSibling : parentNode.lastChild, group:group ? group : location.toString, items, onDrag, onDrop, canDrop}
+		ItemDropZone<T> zone = {element:parentNode, before:currentNode ? currentNode.previousSibling : parentNode.lastChild, group:group ? group : location.toString, items, onDrag, onDrop, canDrop, onDragOver, copies, badge}
 		dropZones.add zone
 		// Every refresh creates new lists, so the drag switches to them
 		Dragging d = dragging?.started ? dragging : null
 		if d and d.source.element == zone.element then d.source = zone
 		if d and d.zone.element == zone.element then d.zone = zone
+		// Only lists of the same group exchange items, so the list the item is over has the same item type. Back where it was, it isn't copied
+		ItemDropZone<T> target = d ? cast d.zone : null
+		bool returns = d and d.zone.element == d.source.element and d.index == d.returnIndex
 		int index = 0
 		for item in items
 			bool selected = isSelected != null and isSelected(item)
 			zone.selected.add selected
 			isPressed := d?.source == zone and d.sourceIndex == i
 			isDraggedAlong := not isPressed and selected and d?.dragsSelection and d.source.group == zone.group
+			string key = keyOf != null ? keyOf(item) : "{i}"
 			if not isPressed and not isDraggedAlong
 				if d?.zone == zone and d.index == index then d.preview = div key:"dropPreview", style:withDraggedSize(dropPreview)
 				index++
-			wrapper := div key:keyOf != null ? keyOf(item) : "{i}", onPointerDown:startDrag ., zone, i, angleWhileDragging
+			// A dragged item that a drop there copies stays where it was too, without reacting to the pointer
+			else if not returns and target.copies != null and target.copies(item, d.index)
+				zone.copiedElements.add div key:"{key}:copy", display:"contents", pointerEvents:none
+					do item, i
+			wrapper := div key:key, onPointerDown:startDrag ., zone, i, angleWhileDragging
 				do item, i
-				// The number of dragged items at the top right of the pressed one
-				if isPressed and d.items.length > 1
-					div "{d.items.length}", key:"dragCount", position:absolute, top:-8, right:-8, minWidth:20, height:20, boxSizing:"border-box", padding:{topAndBottom:0 leftAndRight:6}, borderRadius:10,
+				// The badge at the top right of the pressed item: what a drop there does, otherwise the number of dragged items
+				string badgeText = isPressed and target.badge != null ? target.badge(item, d.index) : ""
+				if isPressed and not badgeText and d.items.length > 1 then badgeText = "{d.items.length}"
+				if badgeText
+					div badgeText, key:"dragCount", position:absolute, top:-8, right:-8, minWidth:20, height:20, boxSizing:"border-box", padding:{topAndBottom:0 leftAndRight:6}, borderRadius:10,
 						display:flex, alignItems:center, justifyContent:center, zIndex:1000, fontSize:11, fontWeight:600, color:#ffffff, backgroundColor:#303030
 			zone.wrappers.add wrapper
 			if isDraggedAlong
@@ -134,6 +151,7 @@ global static class html
 		document.documentElement.style.userSelect = "none"
 		html.dragStyleSheet.disabled = false
 		d.source.drag(d)
+		d.zone.dragOver(d)
 		// The items dragged along leave their lists before the positions are measured
 		html.refresh()
 		html.moveDragged()
@@ -148,10 +166,11 @@ global static class html
 		dragged.forEach((element, rank) => html.placeDragged(element, rank))
 		html.moveHint()
 		const centerX = d.x + d.toCenterX, centerY = d.y + d.toCenterY
-		// Without the preview its scrolling ancestors may be too short for their scroll positions, which they get back afterwards
-		const preview = d.preview?.isConnected ? d.preview : null, display = preview?.style.display, scrolled = []
-		for(let el = preview?.parentElement; el; el = el.parentElement) scrolled.push([el, el.scrollLeft, el.scrollTop])
-		if(preview) preview.style.display = "none"
+		// Measured without the preview and the copies of the dragged items (copies of forDraggable), which stand where the item would
+		// go back to. Without them their scrolling ancestors may be too short for their scroll positions, which they get back afterwards
+		const hidden = [d.preview, ...group.flatMap(z => z.copiedElements)].filter(element => element?.isConnected), displays = hidden.map(element => element.style.display), scrolled = []
+		for(const element of hidden) for(let el = element.parentElement; el; el = el.parentElement) scrolled.push([el, el.scrollLeft, el.scrollTop])
+		for(const element of hidden) element.style.display = "none"
 		const zones = group.filter(z => !dragged.some(element => element.contains(z.element))).map(z => {
 			const style = getComputedStyle(z.element)
 			return {z, style, r:z.element.getBoundingClientRect(), horizontal:style.display.includes("flex") && style.flexDirection.startsWith("row")}
@@ -181,14 +200,15 @@ global static class html
 				if(distance < best || distance == best && z != zone) { best = distance; [zone, index] = accepted.length ? [z, i] : [d.source, d.returnIndex] }
 			}
 		}
-		if(preview) {
+		if(hidden.length) {
 			const clamped = scrolled.filter(([el, left, top]) => el.scrollLeft != left || el.scrollTop != top)
-			preview.style.display = display
+			hidden.forEach((element, i) => element.style.display = displays[i])
 			for(const [el, left, top] of clamped) el.scrollTo({left, top, behavior:"instant"})
 		}
 		if(zone != d.zone || index != d.index) {
 			d.zone = zone
 			d.index = index
+			zone.dragOver(d)
 			html.refresh()
 		}
 
@@ -287,7 +307,9 @@ class DropZone
 	HTMLElement[] wrappers	// The wrappers of the items
 	bool[] selected	// Whether each item is selected
 	HTMLElement[] draggedAlong	// The wrappers of the items that are dragged along with the pressed item
+	HTMLElement[] copiedElements	// The dragged items of this list drawn where they were, because dropping them where they are copies them
 	drag: Dragging d
+	dragOver: Dragging d	// The item was dragged to this list or to another position in it
 	drop: Dragging d, dynamic[] dragged
 	bool accepts: Dragging d, int index	// Whether the dragged items can be dropped at index
 		return true
@@ -298,6 +320,9 @@ DropZone ItemDropZone<T>
 	stored void(T it) onDrag = null
 	stored void(T it, T prev, T next, bool cmdOrCtrl) onDrop = null
 	stored bool(T it, int index) canDrop = null
+	stored void(T it, int index) onDragOver = null
+	stored bool(T it, int index) copies = null
+	stored string(T it, int index) badge = null
 
 	// Call canDrop with each dragged item, unless they go back where the pressed one was
 	bool accepts: Dragging d, int index
@@ -314,6 +339,11 @@ DropZone ItemDropZone<T>
 	// Call onDrag with the item the user started to drag
 	drag: Dragging d
 		onDrag items[d.sourceIndex]
+
+	// Call onDragOver with the pressed item (lists of the same group have the same item type)
+	dragOver: Dragging d
+		ItemDropZone<T> source = cast d.source
+		onDragOver source.items[d.sourceIndex], d.index
 
 	// Call onDrop with each dragged item and its new neighbors: the dragged item before it, the first one follows the item before the drop
 	// preview (only lists of the same group exchange items, so the dragged items have the same type)
