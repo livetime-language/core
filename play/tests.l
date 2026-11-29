@@ -1,3 +1,4 @@
+// Tests
 tests
 	// Simulate a click by a given player.
 	// Always test that each player can only interact with items they are allowed to interact with.
