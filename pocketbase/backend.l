@@ -28,7 +28,7 @@ transient skipInit static class backend
 	dynamic headlessFilters	// The filter of the last fetch per collection in headless mode (the stub ignores it, a test checks it): backend.headlessFilters["cards"]
 	// The error while the server can't be reached, "" while it can: a request got no answer (no network, the server is down) or a proxy
 	// couldn't reach the server (502-504), the realtime connection broke or the device went offline. It is set when the server still can't
-	// be reached 2 seconds later, so brief interruptions (the server closes idle realtime connections) show nothing. Then the server is asked
+	// be reached 2 seconds later, so brief interruptions (PocketBase closes idle realtime connections) show nothing. Then the server is asked
 	// every 2 seconds until it answers and the realtime connection is back (waitUntilConnected). onConnectionChange is called when it changes
 	// Example:
 	//     app
@@ -156,7 +156,8 @@ transient skipInit static class backend
 
 	// Subscribes to the realtime events of the topic of the collection and fetches the items with load, then again after each reconnect: the
 	// server forgets the client while its realtime connection is interrupted, so the events of meanwhile are lost. This also happens when the
-	// server closes the connection (after 5 minutes without events and after 30 minutes). The events (apply) that arrive while the items are
+	// server closes the connection: PocketBase does after 5 minutes without messages and after 30 minutes, unless the server sends pings and
+	// raises the limit (OnRealtimeConnectRequest, MaxTimeout). The events (apply) that arrive while the items are
 	// fetched follow them (merge), so a fetch neither overwrites nor misses them. While the server can't be reached, the fetch waits for it
 	private js async void subscribeTable: dynamic table
 		                                   string topic
