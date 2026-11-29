@@ -785,10 +785,24 @@ DatabaseTable<T>
 	async js void fetchAndAdd: string filter
 		                       string expand = null
 		                       dynamic query = null	// Further query parameters, e.g. for a hook of the server
-		const records = await backend.pocketbase.collection(this.name).getFullList({filter, expand, query, batch:1000, requestKey:null})
-		const ids = new Set(this.items.map(item => item.id))
-		for(const record of records) if(!ids.has(record.id)) this.items.push(record)
-		backend.onDataChange?.invoke()
+		// The realtime events of subscribe wait until the records are added, like during its own fetches, so a record deleted meanwhile isn't
+		// added again. A fetch of subscribe that starts meanwhile (after a reconnect) replaces the items: its fetchFilter must include them then
+		const subscription = backend.subscriptions?.find(s => s.table == this && s.topic == this.name + "/*"), fetches = subscription?.fetches
+		const holdsEvents = subscription && !subscription.pendingEvents
+		if(holdsEvents) subscription.pendingEvents = []
+		try {
+			const records = await backend.pocketbase.collection(this.name).getFullList({filter, expand, query, batch:1000, requestKey:null})
+			if(subscription?.fetches !== fetches) return
+			const ids = new Set(this.items.map(item => item.id))
+			for(const record of records) if(!ids.has(record.id)) this.items.push(record)
+		} finally {
+			if(holdsEvents && subscription.fetches === fetches) {
+				const events = subscription.pendingEvents
+				subscription.pendingEvents = null
+				for(const e of events) subscription.apply(e)
+			}
+			backend.onDataChange?.invoke()
+		}
 
 	async js T subscribeById: string id
 		                      string fields = null
