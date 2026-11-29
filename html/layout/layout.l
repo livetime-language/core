@@ -112,8 +112,8 @@ Layout
 				if split.children.includes(node) then return split
 		return null
 
-	// Gives each panel without a place one: a fixed panel at the start of root, the others in the switcher the user used last, otherwise
-	// in the largest one
+	// Gives each panel without a place one: a fixed panel at the start of root, the others before their placeBefore, otherwise in the
+	// switcher the user used last, otherwise in the largest one
 	placePanels: Panel[] all
 		LayoutNode[] nodes = collectNodes(root)
 		PanelSwitcher[] switchers = collectSwitchers
@@ -127,6 +127,10 @@ Layout
 						if place.key == key then placed = true
 				if not placed then root.children.insert FixedPanelPlace(key:key), index:0
 			else if switchers.none(.keys.includes(key))
+				PanelSwitcher before = p.placeBefore ? switchers.find(.keys.includes(p.placeBefore)) : null
+				if before
+					before.keys.insert key, index:before.keys.indexOf(p.placeBefore)
+					continue
 				PanelSwitcher target = activeSwitcher and switchers.includes(activeSwitcher) ? activeSwitcher : mainSwitcher and switchers.includes(mainSwitcher) ? mainSwitcher : switchers.first
 				if not target
 					target = PanelSwitcher(size:1000)

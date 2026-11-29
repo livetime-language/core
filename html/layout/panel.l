@@ -4,6 +4,7 @@
 Panel
 	string	title	// The text of its tab
 	string	place	// Its place in a Layout, its title if empty. Panels with the same place take turns there, e.g. the panel "Agent" of each task when the layout shows the panels of the selected task
+	string	placeBefore	// The place it gets in front of when the Layout has no place for it yet, if that place is in a switcher
 	bool	fixed	// It has no tab and can't be dragged, other panels can be dropped beside it
 	bool	autoWidth	// As wide as its content needs, the user can't change its width
 	bool	hidden	// The Layout leaves it out as if it didn't have it, setCommands still runs

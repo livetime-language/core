@@ -23,6 +23,7 @@ app
 
 ## Panel
 - `title`: tab text. `place`: key of its spot in the layout (default: title). Keep it stable: a panel whose title changes needs a `place`. Panels of different items with the same place take turns there.
+- `placeBefore`: the place a panel without a spot yet goes in front of, e.g. a tab that only some items have, also in saved arrangements.
 - `fixed`: no tab, not draggable, others can be dropped beside it. `autoWidth`: as wide as its content, not resizable.
 - `hidden`: left out (e.g. a hidden sidebar). `tabHidden`: no tab, still shown if it was shown last.
 - `closeable`: while shown, a cross at the right end of its switcher's header calls `close`, which the panel implements (remove it from `panels`, call `layout.close`).
