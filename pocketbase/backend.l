@@ -187,26 +187,34 @@ transient skipInit static class backend
 		await backend.fetchSubscription(subscription)
 
 	// The fetch that started last applies its items and then the events that arrived since the first unfinished one started. A fetch that
-	// failed for lack of a connection is tried again when the server answers, unless the items were fetched again meanwhile (after a reconnect)
+	// failed for lack of a connection is tried again when the server answers, unless the items were fetched again meanwhile (after a reconnect).
+	// subscription.running is the Promise of the fetch while it runs (fetchAndAdd waits for it)
 	private js async void fetchSubscription: dynamic subscription
-		for(;;) {
-			const fetch = ++subscription.fetches
-			subscription.pendingEvents ??= []
-			try {
-				const result = await subscription.load()
-				if(fetch == subscription.fetches) subscription.merge(result)
-				return
-			} catch(e) {
-				if(!backend.isConnectionError(e)) throw e
-			} finally {
-				if(fetch == subscription.fetches) {
-					const events = subscription.pendingEvents
-					subscription.pendingEvents = null
-					for(const e of events) subscription.apply(e)
+		const running = subscription.running = (async () => {
+			for(;;) {
+				const fetch = ++subscription.fetches
+				subscription.pendingEvents ??= []
+				try {
+					const result = await subscription.load()
+					if(fetch == subscription.fetches) subscription.merge(result)
+					return
+				} catch(e) {
+					if(!backend.isConnectionError(e)) throw e
+				} finally {
+					if(fetch == subscription.fetches) {
+						const events = subscription.pendingEvents
+						subscription.pendingEvents = null
+						for(const e of events) subscription.apply(e)
+					}
 				}
+				await backend.connected
+				if(fetch != subscription.fetches || !backend.subscriptions?.includes(subscription)) return
 			}
-			await backend.connected
-			if(fetch != subscription.fetches || !backend.subscriptions?.includes(subscription)) return
+		})()
+		try {
+			await running
+		} finally {
+			if(subscription.running == running) subscription.running = null
 		}
 
 	// Like the realtime client, unsubscribing removes the subscriptions of the topic of all tables. The last one ends the realtime connection
@@ -428,14 +436,16 @@ DatabaseTable<T>
 	private dynamic unfinishedUpdatesById = {}
 
 	// Sends an update of an item after the earlier updates of this item are done (at once in a batch, which must get it
-	// before it is sent) and returns the record of the server (null in a batch)
+	// before it is sent) and returns the record of the server (null in a batch). With create, the update creates the item
+	// with this id: its updates wait for it
 	private js async dynamic sendAfterEarlierUpdates: string id
 		                                             dynamic update
+		                                             bool create = false
 		const collection = backend.pocketbaseOrBatch.collection(this.name);
-		if (backend.pocketbaseOrBatch != backend.pocketbase) return collection.update(id, update);
+		if (backend.pocketbaseOrBatch != backend.pocketbase) return create ? collection.create(update) : collection.update(id, update);
 		const unfinishedUpdates = this.unfinishedUpdatesById[id] ??= [];
 		const previousRequest = unfinishedUpdates.at(-1)?.request;
-		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return collection.update(id, update, {requestKey:null}); })()};
+		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return create ? collection.create(update, {requestKey:null}) : collection.update(id, update, {requestKey:null}); })()};
 		unfinishedUpdates.push(thisUpdate);
 		try {
 			return await thisUpdate.request;
@@ -476,7 +486,7 @@ DatabaseTable<T>
 		dynamic dynamicItem = item
 		if backend.pocketbaseOrBatch == backend.pocketbase
 			// The item gets the values the server set (id, created, updated and those of hooks), like with the realtime event of the creation (subscribe)
-			dynamic newRecord = await backend.pocketbaseOrBatch.collection(this.name).create(item, {requestKey:null})
+			dynamic newRecord = dynamicItem.id ? await sendAfterEarlierUpdates(dynamicItem.id, item, create:true) : await backend.pocketbaseOrBatch.collection(this.name).create(item, {requestKey:null})
 			forDynamic newRecord
 				dynamicItem[key] = .
 		else
@@ -486,6 +496,12 @@ DatabaseTable<T>
 		dynamic[] dynamicList = items
 		if dynamicList.none.id == dynamicItem.id
 			items.add item
+
+	// Add an item with a given id to the server database table (don't add it to the local items). Its updates (updateOnServer) wait
+	// until it is added
+	async void addOnServer: T item
+		dynamic dynamicItem = item
+		await sendAfterEarlierUpdates dynamicItem.id, item, create:true
 
 	// Adds an item with a given id (backend.idOf) unless the database has an item with this id, and returns the local item with
 	// this id. That is the item of the database if it exists already, e.g. because another client added it at the same time: the
@@ -733,6 +749,7 @@ DatabaseTable<T>
 					         bool skipTotal = true
 							 void() onChange = null
 							 string() fetchFilter = null	// Narrows the fetches, not the realtime events, read for each fetch: e.g. a filter by indexed fields the list rule implies
+							 string[]() fetchFilters = null	// Like fetchFilter, a fetch of its own for each (at once), whose items together are the fetched ones: a filter can't be longer than 3500 characters
 							 dynamic fetchQuery = null	// Query parameters of the fetches, not of the realtime events: e.g. for a hook of the server that leaves out large fields
 		if(sort) sort += ",id" // Equal values in the same order on every page (see fetchMore)
 		const collection = backend.pocketbase.collection(this.name), realtimeOptions = {filter, sort: sort || "id", expand, skipTotal, fields}, fetchOptions = fetchQuery ? {...realtimeOptions, query: fetchQuery} : realtimeOptions
@@ -741,20 +758,31 @@ DatabaseTable<T>
 		let options = fetchOptions
 		await backend.subscribeTable(this, "*", {@filter:filter, @fields:fields, @expand:expand},
 			async () => {
-				const narrowing = fetchFilter?.()
-				options = narrowing ? {...fetchOptions, filter: filter ? `(${filter}) && (${narrowing})` : narrowing} : fetchOptions
+				const narrowings = fetchFilters ? fetchFilters() : [fetchFilter?.()]
 				// After a reconnect, as many pages as the items fill (fetchMore adds pages)
 				const count = fetchedBefore ? Math.max(perPage, Math.ceil(this.items.length / perPage) * perPage) : perPage, pageSize = Math.min(count, 1000)
-				// The server returns at most 1000 items per page. If more are asked for, the following pages are read while they are full. Without
-				// the caller's sort, a page continues after the last id, so items that change or are added meanwhile are read neither twice nor not at all
-				const records = (await collection.getList(1, pageSize, options)).items
-				for(let page = 2, last = records; last.length == pageSize && records.length < count; page++) {
-					const afterLast = backend.pocketbase.filter("id > {:id}", {id: last[last.length - 1].id})
-					last = (await collection.getList(sort ? page : 1, pageSize, sort ? options : {...options, filter: options.filter ? `(${options.filter}) && ${afterLast}` : afterLast})).items
-					records.push(...last)
+				const fetchPages = async narrowing => {
+					const options = narrowing ? {...fetchOptions, filter: filter ? `(${filter}) && (${narrowing})` : narrowing} : fetchOptions
+					// The server returns at most 1000 items per page. If more are asked for, the following pages are read while they are full. Without
+					// the caller's sort, a page continues after the last id, so items that change or are added meanwhile are read neither twice nor not at all
+					const records = (await collection.getList(1, pageSize, options)).items
+					for(let page = 2, last = records; last.length == pageSize && records.length < count; page++) {
+						const afterLast = backend.pocketbase.filter("id > {:id}", {id: last[last.length - 1].id})
+						last = (await collection.getList(sort ? page : 1, pageSize, sort ? options : {...options, filter: options.filter ? `(${options.filter}) && ${afterLast}` : afterLast})).items
+						records.push(...last)
+					}
+					if(records.length > count) records.length = count
+					return {records, options}
 				}
-				if(records.length > count) records.length = count
-				return {records, count}
+				const fetched = await Promise.all(narrowings.map(fetchPages))
+				// Several fetches have no common order to page on (fetchMore). An item that several of them found is added once
+				if(fetched.length == 1) {
+					options = fetched[0].options
+					return {records: fetched[0].records, count}
+				}
+				options = null
+				const ids = new Set()
+				return {records: fetched.flatMap(f => f.records).filter(record => !ids.has(record.id) && ids.add(record.id)), count}
 			},
 			({records, count}) => {
 				// Items that are still there keep their objects (the app refers to them) and the local values of unfinished updates
@@ -764,7 +792,8 @@ DatabaseTable<T>
 					if(item) this.assignEventRecord(item, record)
 					return item || record
 				})
-				this.rememberNextPage(this.items, count, {filter:options.filter, sort, expand, fields})
+				if(options) this.rememberNextPage(this.items, count, {filter:options.filter, sort, expand, fields})
+				else this.hasMore = false
 				if(this.nextPage) this.nextPage.perPage = Math.min(perPage, 1000)
 				fetchedBefore = true
 				if(hadItems || this.items.length) notify()
@@ -780,24 +809,35 @@ DatabaseTable<T>
 			})
 		return this.items
 
-	// Fetches the items of the filter (all pages) and adds those that aren't there, e.g. those a subscription's fetchFilter left out
-	// that the user may see now. The items that are there keep their objects, which realtime events keep up to date
+	// Fetches the items of the filter (all pages, or the first perPage in the order of sort) and adds those that aren't there, e.g. those a
+	// subscription's fetchFilter left out that the user may see now. The items that are there keep their objects, which realtime events
+	// keep up to date. Returns the fetched records, null if a fetch of the subscription started meanwhile (it replaces the items)
 	importance:3
-	async js void fetchAndAdd: string filter
+	async js T[] fetchAndAdd: string filter
+		                       string sort = null
+		                       int perPage = 0	// At most this many items, 0 for all
 		                       string expand = null
 		                       dynamic query = null	// Further query parameters, e.g. for a hook of the server
-		// The realtime events of subscribe wait until the records are added, like during its own fetches, so a record deleted meanwhile isn't
-		// added again. A fetch of subscribe that starts meanwhile (after a reconnect) replaces the items: its fetchFilter must include them then
-		const subscription = backend.subscriptions?.find(s => s.table == this && s.topic == this.name + "/*"), fetches = subscription?.fetches
-		const holdsEvents = subscription && !subscription.pendingEvents
-		if(holdsEvents) subscription.pendingEvents = []
+		// The realtime events of subscribe wait until the records are added (also those of other fetchAndAdd at the same time), like during its
+		// own fetches, so a record deleted meanwhile isn't added again. A fetch of subscribe replaces the items: one that runs is waited for, one
+		// that starts meanwhile (after a reconnect) makes this return null
+		const subscription = backend.subscriptions?.find(s => s.table == this && s.topic == this.name + "/*")
+		while(subscription?.running) await subscription.running.catch(() => {})
+		const fetches = subscription?.fetches
+		if(subscription) {
+			subscription.holders = (subscription.holders ?? 0) + 1
+			subscription.pendingEvents ??= []
+		}
 		try {
-			const records = await backend.pocketbase.collection(this.name).getFullList({filter, expand, query, batch:1000, requestKey:null})
-			if(subscription?.fetches !== fetches) return
+			const collection = backend.pocketbase.collection(this.name), options = {filter, sort: sort ? sort + ",id" : undefined, expand, query, requestKey:null}
+			const records = perPage && perPage <= 1000 ? (await collection.getList(1, perPage, {...options, skipTotal:true})).items : await collection.getFullList({...options, batch:1000})
+			if(perPage && records.length > perPage) records.length = perPage
+			if(subscription?.fetches !== fetches) return null
 			const ids = new Set(this.items.map(item => item.id))
 			for(const record of records) if(!ids.has(record.id)) this.items.push(record)
+			return records
 		} finally {
-			if(holdsEvents && subscription.fetches === fetches) {
+			if(subscription && --subscription.holders == 0 && subscription.fetches === fetches) {
 				const events = subscription.pendingEvents
 				subscription.pendingEvents = null
 				for(const e of events) subscription.apply(e)
