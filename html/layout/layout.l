@@ -344,10 +344,12 @@ Layout
 		switcherElements.add element
 
 	// The user focused or clicked into a drawn switcher: new panels go there, unless it is a sidebar, whose panel toggles its visibility.
-	// Then they go where they went before, e.g. a file opened in the Explorer to the editors
+	// Then they go where they went before, e.g. a file opened in the Explorer to the editors. What draws according to it is drawn again
 	useSwitcher: int index
 		PanelSwitcher switcher = drawnSwitchers[index]
-		if not findShownPanel(switcher, findPanels)?.tabTogglesVisibility then activeSwitcher = switcher
+		if switcher == activeSwitcher or findShownPanel(switcher, findPanels)?.tabTogglesVisibility then return
+		activeSwitcher = switcher
+		refreshSoon
 
 	// Calls useSwitcher when the keyboard focus moves into a switcher or the user presses the pointer in one. Captured, so panels that
 	// stop the events don't hide them. focus, not focusin: a webview that gets the focus only gets focus. A click into an iframe only
