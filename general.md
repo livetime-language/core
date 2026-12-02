@@ -21,6 +21,7 @@ Check your code with "livetime check", build with "livetime build".
 # LiveTime bugs
 If you find a bug in the LiveTime compiler, add it to this section in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
 - `@` before a name in string, template and regex literals of `js` bodies is removed (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`.
+- A `for x in list` inside a loop over `i` declares its own index `i` before it evaluates `list`, so `list` can't use the outer `i` ("Cannot access 'i' before initialization"): name the outer loop variable otherwise.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
