@@ -11,7 +11,8 @@ Avoid small, trivial functions. Avoid functions you only call once (unless there
 # Descriptive naming
 Prefer long, descriptive names over short ones that don't convey fully what they do.
 For function names, prefer verb phrases over nouns (e.g. "findNodeToReuse" instead of "reusableNode").
-
+# Ask to write migration or backward compatibility
+Only implement migrations or backward compatibility if the user asks you to. If a change requires it, ask the user if you should write and run a one-time script (e.g. to update setting files or the production database) or implment backward compatibility.
 # LiveTime Programming Language
 LiveTime uses indentation with tabs to indicate a block of code. Always use tabs for indentation (never spaces).
 
