@@ -30,6 +30,7 @@ global transient skipInit unit system
 
 	// Environment
 	bool isDebug
+	bool isInitialized	// Whether the app's variables have their initial values (initAll): refresh draws only then, not on events (a resize) while start awaits the font
 	global bool isMobile
 	bool isElectron
 	bool isWebview	// An Electron page in a webview of another app (e.g. an app tested in an app's browser): the window and its menu belong to that app
@@ -133,6 +134,7 @@ global transient skipInit unit system
 	js void initAll
 		if(window.reset_state != undefined) reset_state()
 		init()
+		this.isInitialized = true
 		
 	async replay
 		try

@@ -481,6 +481,7 @@ global priority low skipInit static class html
 	// Call refresh to re-render the html after you changed any data. It re-renders at once: in code that runs during other work (an
 	// event handler in the middle of an edit, a draw), call refreshSoon.
 	global void refresh
+		if not system.isInitialized then return
 		if refreshInProgress 
 			// This might hapapen because removing a node in div triggers its onBlur, which calls refresh
 			print "Skipping refresh because another refresh is already in progress"
