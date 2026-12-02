@@ -326,6 +326,9 @@ skipInit class Font
 	string src
 	
 HTMLElement WebView
+	// The url of the page as its last navigation reported it (set before onUrlChanged), or the url it was last told to load. Compare
+	// with it, not with src, before loading a url: src follows a navigation only after did-navigate-in-page, and setting src loads the
+	// page again, so a page that redirects (e.g. #/login to #/collections) would be sent back and forth
 	string url
 	
 	native void(string url) onWillNavigate

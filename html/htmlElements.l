@@ -891,6 +891,7 @@ global static class html
 		element.onLoaded = onLoaded
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
+			element.url = initialUrl
 			element.src = initialUrl
 		if !element.hasHandlers
 			element.hasHandlers = true
@@ -898,10 +899,13 @@ global static class html
 				if element.onWillNavigate != null
 					element.onWillNavigate(event.url)
 			element.on "did-navigate"
+				element.url = event.url
 				if element.onUrlChanged != null
 					element.onUrlChanged(event.url)
 			element.on "did-navigate-in-page"
-				if event.isMainFrame and element.onUrlChanged != null
+				if not event.isMainFrame then return
+				element.url = event.url
+				if element.onUrlChanged != null
 					element.onUrlChanged(event.url)
 			element.on "did-finish-load"
 				if element.onLoaded != null
