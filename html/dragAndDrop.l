@@ -6,7 +6,7 @@ global static class html
 
 	// Draw a list of items that the user can reorder and move into other lists of the same group by dragging them.
 	// Dragging starts when the user presses an element with cursor:move (on touch screens: presses and holds it) and moves the pointer.
-	// The parent element is the drop zone. A preview with the size of the dragged item shows where it will be dropped.
+	// The parent element (a column, or a row that doesn't wrap) is the drop zone. A preview with the size of the dragged item shows where it will be dropped.
 	// A hint at the pointer can tell what dropping the item on a list does, for example while the user holds CmdOrCtrl (Cmd on Apple
 	// devices, Ctrl everywhere else). canDrop can allow an item only at some positions of a list, or in none of them (then the item
 	// goes back where it was while it is near that list).
@@ -126,8 +126,11 @@ global static class html
 	private inline js string getCursor(HTMLElement element) getComputedStyle(element).cursor
 
 	private js void beginDrag
-		const d = html.dragging, child = d.element.firstElementChild || d.element, s = system.scale
-		const r = child.getBoundingClientRect(), cs = getComputedStyle(child), ml = parseFloat(cs.marginLeft), mt = parseFloat(cs.marginTop)
+		// An item may draw several elements (the wrapper generates no box): their bounds, the margins of the first one at the top and left
+		// and of the last one at the bottom and right
+		const d = html.dragging, s = system.scale, range = document.createRange(), first = d.element.firstElementChild || d.element, last = d.element.lastElementChild || d.element
+		range.selectNodeContents(d.element)
+		const r = range.getBoundingClientRect(), cs = getComputedStyle(first), ce = getComputedStyle(last), ml = parseFloat(cs.marginLeft), mt = parseFloat(cs.marginTop)
 		clearTimeout(d.timer)
 		d.started = true
 		// The user holds the item where it was pressed, not where the pointer is now: a busy main thread handles the first move late, when the
@@ -138,9 +141,9 @@ global static class html
 		d.toCenterY = r.top + r.height/2 - d.startY
 		d.itemWidth = r.width
 		d.itemHeight = r.height
-		d.marginX = (ml + parseFloat(cs.marginRight))*s
-		d.marginY = (mt + parseFloat(cs.marginBottom))*s
-		d.previewStyle = {width:r.width/s + "px", height:r.height/s + "px", margin:cs.marginTop + " " + cs.marginRight + " " + cs.marginBottom + " " + cs.marginLeft, flexShrink:"0"}
+		d.marginX = (ml + parseFloat(ce.marginRight))*s
+		d.marginY = (mt + parseFloat(ce.marginBottom))*s
+		d.previewStyle = {width:r.width/s + "px", height:r.height/s + "px", margin:cs.marginTop + " " + ce.marginRight + " " + ce.marginBottom + " " + cs.marginLeft, flexShrink:"0"}
 		d.dragsSelection = d.source.selected[d.sourceIndex]
 		d.items = html.collectDraggedItems(d)
 		d.returnIndex = d.dragsSelection ? d.source.selected.slice(0, d.sourceIndex).filter(selected => !selected).length : d.sourceIndex
@@ -158,42 +161,75 @@ global static class html
 		html.autoScroll(d)
 
 	// Move the dragged item to the pointer and find where it would be dropped: in the list and at the position where the center of the drop
-	// preview would be closest to the center of the item (wherever the user holds it). The positions are measured with the preview hidden,
-	// so where the preview is doesn't change where it goes: it moves what follows it, also other lists (by less than its size if one of
-	// them has room to spare), and measured with it the preview would jump back and forth between two lists underneath each other
+	// preview would be closest to the center of the item (wherever the user holds it), among the lists and positions the user can see. The
+	// positions are measured with the preview hidden, so where the preview is doesn't change where it goes: it moves what follows it, also
+	// other lists (by less than its size if one of them has room to spare), and measured with it the preview would jump back and forth
+	// between two lists underneath each other
 	private js void moveDragged
 		const d = html.dragging, s = system.scale, group = html.dropZones.filter(z => z.group == d.source.group), dragged = [d.element, ...group.flatMap(z => z.draggedAlong)]
 		dragged.forEach((element, rank) => html.placeDragged(element, rank))
 		html.moveHint()
 		const centerX = d.x + d.toCenterX, centerY = d.y + d.toCenterY
 		// Measured without the preview and the copies of the dragged items (copies of forDraggable), which stand where the item would
-		// go back to. Without them their scrolling ancestors may be too short for their scroll positions, which they get back afterwards
-		const hidden = [d.preview, ...group.flatMap(z => z.copiedElements)].filter(element => element?.isConnected), displays = hidden.map(element => element.style.display), scrolled = []
-		for(const element of hidden) for(let el = element.parentElement; el; el = el.parentElement) scrolled.push([el, el.scrollLeft, el.scrollTop])
+		// go back to. Without them their scrolling ancestors may be too short for their scroll positions (scrolled to the end): the browser
+		// scrolls them back, so what they contain is measured where it is at the scroll positions they had, which they get back afterwards
+		const hidden = [d.preview, ...group.flatMap(z => z.copiedElements)].filter(element => element?.isConnected), displays = hidden.map(element => element.style.display), scrolled = new Map()
+		for(const element of hidden) for(let el = element.parentElement; el && !scrolled.has(el); el = el.parentElement) scrolled.set(el, [el.scrollLeft, el.scrollTop])
 		for(const element of hidden) element.style.display = "none"
-		const zones = group.filter(z => !dragged.some(element => element.contains(z.element))).map(z => {
-			const style = getComputedStyle(z.element)
-			return {z, style, r:z.element.getBoundingClientRect(), horizontal:style.display.includes("flex") && style.flexDirection.startsWith("row")}
-		})
+		const clamped = [...scrolled].filter(([el, [left, top]]) => el.scrollLeft != left || el.scrollTop != top), range = document.createRange()
+		const findScrollPosition = element => scrolled.get(element) ?? [element.scrollLeft, element.scrollTop]
+		// The bounds of an element, of the contents of an item's wrapper (which generates no box)
+		const measure = (element, isWrapper) => {
+			if(isWrapper) range.selectNodeContents(element)
+			const r = (isWrapper ? range : element).getBoundingClientRect()
+			for(const [el, [left, top]] of clamped) if(el != element && el.contains(element)) { r.x += (el.scrollLeft - left)*s; r.y += (el.scrollTop - top)*s }
+			return r
+		}
+		// The part of the window where the contents of an element can be seen: the element and its ancestors that hide some of their
+		// contents (that scroll), not those of a fixed element, of an absolute one only its positioned ancestors and theirs. Elements
+		// whose contents fit hide nothing, those sized by their contents grow with the preview. The overflow of the root and of the body is the window's
+		const areas = new Map(), viewport = {left:0, top:0, right:innerWidth, bottom:innerHeight}
+		const findVisibleArea = element => {
+			if(element == document.body || element == document.documentElement) return viewport
+			if(areas.has(element)) return areas.get(element)
+			const style = getComputedStyle(element), [left, top] = findScrollPosition(element)
+			let ancestor = style.position == "fixed" ? null : element.parentElement
+			if(style.position == "absolute") while(ancestor && getComputedStyle(ancestor).position == "static") ancestor = ancestor.parentElement
+			const area = {...(ancestor ? findVisibleArea(ancestor) : viewport)}, r = measure(element)
+			if(style.overflowX != "visible" && (left || element.scrollWidth > element.clientWidth)) { area.left = Math.max(area.left, r.left); area.right = Math.min(area.right, r.right) }
+			if(style.overflowY != "visible" && (top || element.scrollHeight > element.clientHeight)) { area.top = Math.max(area.top, r.top); area.bottom = Math.min(area.bottom, r.bottom) }
+			areas.set(element, area)
+			return area
+		}
+		// The lists the user can see, with the part of them that is visible (v)
+		const zones = group.filter(z => z.element.getClientRects().length && !dragged.some(element => element.contains(z.element))).map(z => {
+			const style = getComputedStyle(z.element), r = measure(z.element), area = findVisibleArea(z.element)
+			const v = {left:Math.max(r.left, area.left), top:Math.max(r.top, area.top), right:Math.min(r.right, area.right), bottom:Math.min(r.bottom, area.bottom)}
+			return {z, style, r, area, v, horizontal:style.display.includes("flex") && style.flexDirection.startsWith("row")}
+		}).filter(({v}) => v.left <= v.right && v.top <= v.bottom)
 		// Whether a starts right of b (horizontal) or below b
 		const follows = (a, b, horizontal) => horizontal ? a.left >= b.right - 1 && a.top < b.bottom && a.bottom > b.top : a.top >= b.bottom - 1 && a.left < b.right && a.right > b.left
 		let zone = d.zone, index = d.index, best = Infinity
-		for(const {z, style, r, horizontal} of zones) {
+		for(const {z, style, r, area, v, horizontal} of zones) {
 			const start = horizontal ? "left" : "top", end = horizontal ? "right" : "bottom", center = horizontal ? centerX : centerY
-			const across = horizontal ? Math.max(r.top - centerY, 0, centerY - r.bottom) : Math.max(r.left - centerX, 0, centerX - r.right)
+			const across = horizontal ? Math.max(v.top - centerY, 0, centerY - v.bottom) : Math.max(v.left - centerX, 0, centerX - v.right)
 			const half = (horizontal ? d.itemWidth : d.itemHeight)/2
 			// A list extends from its last position in its direction, so items can be dropped below (or right of) short and empty lists. Not if
 			// another list follows it there: between them the closer position wins
-			const isFollowed = zones.some(o => follows(o.r, r, horizontal))
-			const items = z.wrappers.filter(w => !dragged.includes(w)).map(w => (w.firstElementChild || w).getBoundingClientRect())
+			const isFollowed = zones.some(o => o.z != z && follows(o.v, v, horizontal))
+			const items = z.wrappers.filter(w => !dragged.includes(w)).map(w => measure(w, true))
 			// The positions where the item can be dropped. Near a list where it can't be dropped at all, it goes back where it was
 			const all = [...items.keys(), items.length], accepted = all.filter(i => z.accepts(d, i)), positions = accepted.length ? accepted : all
 			for(const i of positions) {
-				// The preview at i would start where item i starts or follow item i-1. In an empty list it follows the element drawn before the items
+				// The preview at i would start where item i starts or follow item i-1. In an empty list it follows the element drawn before the
+				// items or starts at the start of the list's contents (where they are at the scroll position the list had)
 				const previewCenter = half + (
 					i < items.length ? items[i][start] :
 					i ? items[i - 1][end] + (horizontal ? d.marginX : d.marginY) + (parseFloat(horizontal ? style.columnGap : style.rowGap) || 0)*s :
-					z.before?.parentNode == z.element ? z.before.getBoundingClientRect()[end] : r[start] + parseFloat(horizontal ? style.paddingLeft : style.paddingTop)*s)
+					z.before?.parentNode == z.element ? measure(z.before)[end] :
+					r[start] + (parseFloat(horizontal ? style.paddingLeft : style.paddingTop) - findScrollPosition(z.element)[horizontal ? 0 : 1])*s)
+				// A preview the list would show out of sight doesn't count
+				if(previewCenter + half <= area[start] || previewCenter - half >= area[end]) continue
 				const along = i == positions.at(-1) && !isFollowed && center > previewCenter ? 0 : Math.abs(previewCenter - center)
 				const distance = Math.hypot(across, along)
 				// Lists are drawn from outside to inside and from start to end: on a tie the innermost and the later list wins, in a list the first position
@@ -201,9 +237,8 @@ global static class html
 			}
 		}
 		if(hidden.length) {
-			const clamped = scrolled.filter(([el, left, top]) => el.scrollLeft != left || el.scrollTop != top)
 			hidden.forEach((element, i) => element.style.display = displays[i])
-			for(const [el, left, top] of clamped) el.scrollTo({left, top, behavior:"instant"})
+			for(const [el, [left, top]] of clamped) el.scrollTo({left, top, behavior:"instant"})
 		}
 		if(zone != d.zone || index != d.index) {
 			d.zone = zone
