@@ -60,4 +60,5 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - An unlabeled argument goes to the first free parameter of its type, not the next one: `drawImage image, pos, layer:l, a` passes `a` as `scale`, not `alpha`. Label it.
 - `input.justJoinedPlayers` returns ids: add `input.players.find(.id == playerId)` to the app's player list, not a new `Player` (`touch.by` never equals a copy).
 
+- In Electron's renderer the global `WebView` is Electron's class of the webview element, which hides the library's `WebView`: its static functions must be `inline js`.
 Add new pitfalls to this list in lib/core/general.md.

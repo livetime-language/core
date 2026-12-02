@@ -350,6 +350,8 @@ HTMLElement WebView
 	// The session of the partition loads without the HTTP cache. Only before the first webview of the partition is created: a session
 	// keeps the options it was created with
 	static inline js void disableCache(string partition) require("\x40electron/remote").session.fromPartition(partition, {cache:false})
+	// Deletes everything the pages of the partition stored: cookies, storage, caches
+	static inline js async void clearStorage(string partition) (session => Promise.all([session.clearStorageData(), session.clearCache()]))(require("\x40electron/remote").session.fromPartition(partition))
 
 struct float
 	inline Dimension toDimension

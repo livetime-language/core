@@ -12,6 +12,25 @@ app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 if(isDebug) app.commandLine.appendSwitch('remote-debugging-port', '5198');
 if(inBackground) app.dock?.hide();	// No Dock icon on macOS
 
+// Chromium's data of the sessions (cookies, localStorage, IndexedDB, …) can only be open in one process: in a second instance of the app
+// with the same data folder (e.g. a debug build next to the app that is running) the pages would keep it in memory and lose it when it
+// quits. So each instance that runs at the same time gets a folder of its own: the first one the standard folder, others "<folder> 2",
+// "<folder> 3", … which they keep across restarts while the instances before them run. A folder is in use while the process in its file
+// "instance" runs (not requestSingleInstanceLock: after it failed once, "ready" never comes)
+const fs = require('fs'), userData = app.getPath('userData');
+for(let instance = 2; ; instance++) {
+	const folder = app.getPath('userData'), pid = Number(fs.existsSync(folder + "/instance") && fs.readFileSync(folder + "/instance", "utf8"));
+	let running = pid > 0 && pid != process.pid;	// A process of an earlier run may have had this one's pid
+	try { if(running) process.kill(pid, 0) } catch { running = false }
+	if(!running) {
+		fs.mkdirSync(folder, {recursive:true});
+		fs.writeFileSync(folder + "/instance", String(process.pid));
+		break;
+	}
+	app.setPath('userData', `${userData} ${instance}`);
+	app.setPath('sessionData', `${userData} ${instance}`);
+}
+
 const BrowserWindow = require('electron').BrowserWindow;
 var mainWindow = null;
 
