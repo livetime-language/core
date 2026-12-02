@@ -344,6 +344,9 @@ HTMLElement WebView
 	// it does for a tenth of their age if the server sends no Cache-Control header
 	inline js void reloadIgnoringCache() this.reloadIgnoringCache()
 	inline js void openDevTools() this.openDevTools()
+	// 1 is 100%. Chromium keeps the zoom of each host of a session
+	inline js float getZoomFactor() this.getZoomFactor()
+	inline js void setZoomFactor(float factor) this.setZoomFactor(factor)
 	// The session of the partition loads without the HTTP cache. Only before the first webview of the partition is created: a session
 	// keeps the options it was created with
 	static inline js void disableCache(string partition) require("\x40electron/remote").session.fromPartition(partition, {cache:false})
