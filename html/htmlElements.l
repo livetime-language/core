@@ -883,12 +883,14 @@ global static class html
 		            void(string url) onNavigate = null    // Called before the user navigates the page to a new url
 		            void(string url) onUrlChanged = null  // Called after the url of the page changed (including in-page navigations)
 		            void() onLoaded = null                // Called when a page finished loading (also after a reload)
+		            void(string error) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it)
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
 		WebView element = cast div tag:"webview", attributes, style, data, location
 		element.onWillNavigate = onNavigate
 		element.onUrlChanged = onUrlChanged
 		element.onLoaded = onLoaded
+		element.onLoadFailed = onLoadFailed
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
 			element.url = initialUrl
@@ -910,6 +912,10 @@ global static class html
 			element.on "did-finish-load"
 				if element.onLoaded != null
 					element.onLoaded()
+			// -3 (ERR_ABORTED): another navigation replaced it
+			element.on "did-fail-load"
+				if event.isMainFrame and event.errorCode != -3 and element.onLoadFailed != null
+					element.onLoadFailed(event.errorDescription)
 		return element
 
 	global body: expand Attributes attributes = {} // The attributes of the element

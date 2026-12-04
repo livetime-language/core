@@ -163,8 +163,41 @@ Layout
 	// another switcher where panels of other items have it
 	open: Panel panel, bool focus = false
 		if activeSwitcher and not panel.fixed and not activeSwitcher.keys.includes(panel.placeKey) and collectSwitchers.includes(activeSwitcher) and findPanels.includes(panel)
-			movePanel panel.placeKey, {node:activeSwitcher, position:Center}
+			movePlace panel.placeKey, {node:activeSwitcher, position:Center}
 		show panel, focus
+
+	// Shows a panel that goes with another one, e.g. what an agent shows the user beside its chat, without the keyboard focus. A panel
+	// without a place goes into other's switcher. With apart it goes into another switcher than other's: the one it has a place in, otherwise
+	// the largest switcher of the last draw that isn't a sidebar's (Panel.tabTogglesVisibility), otherwise a new one right of other's
+	showWith: Panel panel, Panel other, bool apart = false
+		PanelSwitcher otherSwitcher = other and not panel.fixed ? findSwitcher(other.placeKey) : null
+		PanelSwitcher current = findSwitcher(panel.placeKey)
+		if otherSwitcher and apart and (not current or current == otherSwitcher)
+			PanelSwitcher target = largestSwitcherExcept(otherSwitcher)
+			if target then movePlace panel.placeKey, {node:target, position:Center}
+			else movePlace panel.placeKey, {node:otherSwitcher, position:Right, extent:widthOf(otherSwitcher) / 2}
+		else if otherSwitcher and not apart and not current
+			movePlace panel.placeKey, {node:otherSwitcher, position:Center}
+		show panel
+
+	private js PanelSwitcher largestSwitcherExcept: PanelSwitcher excluded
+		const all = this.findPanels()
+		let largest = null, largestArea = 0
+		this.drawnSwitchers.forEach((switcher, i) => {
+			if(switcher == excluded || this.findShownPanel(switcher, all)?.tabTogglesVisibility) return
+			const rect = this.switcherElements[i]?.getBoundingClientRect(), area = rect ? rect.width * rect.height : 0
+			if(area > largestArea) { largest = switcher; largestArea = area }
+		})
+		return largest
+
+	// The width of a switcher in the last draw (pixels), 600 if it wasn't drawn
+	private js float widthOf: PanelSwitcher switcher
+		return this.switcherElements[this.drawnSwitchers.indexOf(switcher)]?.getBoundingClientRect().width || 600
+
+	// The element of the switcher that shows a panel in the last draw, null if none does
+	HTMLElement switcherElementOf: Panel panel
+		int index = drawnSwitchers.indexOf(findSwitcher(panel.placeKey))
+		return index >= 0 ? switcherElements[index] : null
 
 	// The panel closes: its switcher shows the panel it showed before. Unless keepPlace, its place is removed if no other panel of panels
 	// has it (with its last place a switcher disappears)
@@ -446,6 +479,13 @@ Layout
 
 	// Moves the place of a panel, which its switcher shows then
 	movePanel: string key, PanelDropTarget target
+		movePlace key, target
+		findSwitcher(key).history.add key
+		refresh
+
+	// Moves the place of a panel without showing it: show does, after it hid what the switcher showed (its draw would show the panel
+	// before show could call Panel.show)
+	movePlace: string key, PanelDropTarget target
 		PanelSwitcher source = findSwitcher(key)
 		bool intoSwitcher = target.position == Tab or target.position == Center
 		PanelSwitcher destination = PanelSwitcher(size:target.extent)
@@ -457,7 +497,6 @@ Layout
 			source.keys.remove key
 			source.history.remove key
 		destination.keys.insert key, index:index
-		destination.history.add key
 		if target.position == Between
 			PanelSplit split = cast target.node
 			split.children.insert destination, index:target.index
@@ -475,7 +514,6 @@ Layout
 			node.size = target.extent
 		removeEmptyNodes root
 		notifyChange
-		refresh
 
 	// Removes switchers without panels and splits without nodes. A split with one node gives way to it, a split in a split of the same
 	// direction gives it its nodes. root stays: it takes the direction and the nodes of a split that is its only node
