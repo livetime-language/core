@@ -482,6 +482,8 @@ enum string FileInputCaptureMode
 enum string AlignSelf
 	auto // Use the parent's align-items value.
 	normal // Use the element's default alignment.
+	start // Aligns the item to the start edge of its alignment container. An absolutely positioned element that overflows its insets is shifted back into its containing block.
+	end // Aligns the item to the end edge of its alignment container.
 	selfStart = "self-start" // Aligns the items to be flush with the edge of the alignment container corresponding to the item's start side in the cross axis.
 	selfEnd = "self-end" // Aligns the items to be flush with the edge of the alignment container corresponding to the item's end side in the cross axis.
 	flexStart = "flex-start" // The cross-start margin edge of the flex item is flushed with the cross-start edge of the line.
@@ -512,6 +514,7 @@ importance:5 dynamic Style
 	// Possible values: start, center, end, spaceEvenly, spaceBetween, spaceAround, normal, baseline, stretch, flexStart, flexEnd
 	AlignContent alignContent
 	AlignSelf alignSelf // Overrides a grid or flex item's align-items value. In grid, it aligns the item inside the grid area. In flexbox, it aligns the item on the cross axis.
+	string anchorName // Makes the element an anchor (a name like "--menuButton") that positionAnchor and anchor() of positioned elements refer to
 	string animation // A shorthand property for all the animation properties, except the animationPlayState
 	float animationDelay // When the animation will start
 	string animationDirection // Whether or not the animation should play in reverse on alternate cycles
@@ -662,6 +665,7 @@ importance:5 dynamic Style
 	//     div display:flex, flexDirection:row, justifyContent:center, width:100%
 	//         div "This is centered horizontally"
 	JustifyContent justifyContent
+	AlignSelf justifySelf // Aligns a grid item in its area or an absolutely positioned element between its left and right in the inline direction
 	implicit Dimension left // The left position of a positioned element
 	implicit Dimension letterSpacing // The space between characters in a text
 	float lineHeight // The distance between lines in a text
@@ -713,6 +717,7 @@ importance:5 dynamic Style
 	//     div position:absolute, left:0px, top:0px
 	//         div "This is positioned in the top left corner"
 	Position position 
+	string positionAnchor // The anchor (anchorName) that anchor() in left, top, right and bottom of this positioned element refers to
 	string quotes // The type of quotation marks for embedded quotations
 	string resize // Whether or not an element is resizable by the user
 	implicit Dimension right // The right position of a positioned element
