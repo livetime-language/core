@@ -502,6 +502,7 @@ global priority low skipInit static class html
 			currentOverlay = documentBody.nextSibling
 			insideWindowMover = false
 			dropZones.clear
+			dropAreas.clear
 			app.draw
 			applyStyleRules
 			while currentNode
