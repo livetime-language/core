@@ -560,6 +560,44 @@ global priority low skipInit static class html
 		if(keepsContentBelow) scroller.scrollTop = scroller.scrollHeight - distanceFromBottom
 		observer.unobserve(element)
 		if(element.isConnected) observer.observe(element)
+
+	// Wheel events over a floating element (a popup that follows what it points at, which can move under a resting pointer) scroll what
+	// is below it, as if it weren't there, while it stays clickable. Zooming (Ctrl+wheel, pinches) stays with it. An Electron webview
+	// gets them as input. Other elements get a copy (handlers like those of a canvas scroll): if no handler prevented its default, the
+	// first element there that scrolls that way scrolls, like the browser would (copies don't scroll)
+	js void passWheelEventsThrough: HTMLElement overlay
+		overlay.onwheel = event => {
+			if(event.ctrlKey) return
+			event.preventDefault()
+			event.stopPropagation()
+			// The first element painted below its elements (a popup above it passes the event on to it), the top one if it isn't there: a
+			// scroll gesture sends all its events where it began, also after it moved away
+			const elementsAtPointer = document.elementsFromPoint(event.clientX, event.clientY)
+			const elementBelow = elementsAtPointer[elementsAtPointer.findLastIndex(element => overlay.contains(element)) + 1]
+			if(!elementBelow) return
+			// Shift turns a vertical wheel sideways (macOS does that itself)
+			const turnsSideways = event.shiftKey && !event.deltaX, deltaX = turnsSideways ? event.deltaY : event.deltaX, deltaY = turnsSideways ? 0 : event.deltaY
+			if(elementBelow.tagName == "WEBVIEW") {
+				const {left, top} = elementBelow.getBoundingClientRect()
+				// It throws until its page is ready
+				try { elementBelow.sendInputEvent({type:"mouseWheel", x:Math.round(event.clientX - left), y:Math.round(event.clientY - top), deltaX:-deltaX, deltaY:-deltaY, hasPreciseScrollingDeltas:true, canScroll:true}) } catch {}
+				return
+			}
+			if(!elementBelow.dispatchEvent(new WheelEvent("wheel", event))) return
+			for(let element = elementBelow; element; element = element.parentElement) {
+				// The page scrolls also with overflow visible, with the overflow of body if html's is visible
+				const isPage = element == document.scrollingElement, scrollableOverflow = isPage ? /visible|auto|scroll/ : /auto|scroll/
+				let style = getComputedStyle(element)
+				if(isPage && style.overflow == "visible") style = getComputedStyle(document.body)
+				const left = scrollableOverflow.test(style.overflowX) ? deltaX * [1, 16, element.clientWidth][event.deltaMode] : 0
+				const top = scrollableOverflow.test(style.overflowY) ? deltaY * [1, 16, element.clientHeight][event.deltaMode] : 0
+				if(!left && !top) continue
+				// Scrolled if its position changed: it may be at its end (also right-to-left, where scrollLeft is negative)
+				const {scrollLeft, scrollTop} = element
+				element.scrollBy({left, top, behavior:"instant"})
+				if(element.scrollLeft != scrollLeft || element.scrollTop != scrollTop) return
+			}
+		}
 		
 	inline js Vector2 scrollPosition() new Vector2(window.pageXOffset, window.pageYOffset/system.scale)
 	inline js void scrollToTop() window.scrollTo(0,0)
