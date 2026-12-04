@@ -24,6 +24,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `@` before a name in string, template and regex literals of `js` bodies is removed (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`.
 - A `for x in list` inside a loop over `i` declares its own index `i` before it evaluates `list`, so `list` can't use the outer `i` ("Cannot access 'i' before initialization"): name the outer loop variable otherwise.
 - A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
+- A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.

@@ -44,7 +44,7 @@ global static class html
 			else if element.parentNode == parentNode and element.contains(html.activeElement)
 				// The element follows the current position (the nodes before it were drawn already): the nodes in between move behind it,
 				// so a text in it that is being edited keeps its caret
-				currentNode.moveNodesBehind element
+				moveNodesBehind currentNode, element
 				nextNode = currentNode
 			else
 				nextNode = currentNode
