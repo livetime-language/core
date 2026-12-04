@@ -1099,8 +1099,10 @@ global static class html
 				openKey = key
 			refresh
 		onMouseDown:
-			// By default, the mouse button going down moves the focus to what it hits. Also the handler of the menu's overlay
-			if keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.target.closest("input, textarea, select, [contenteditable]") and not ev.currentTarget.contains(html.activeElement) then ev.preventDefault
+			// By default, the mouse button going down moves the focus to what it hits, and with Shift it selects the page's text up to
+			// there. Not prevented in text fields, where Shift extends their selection. Also the handler of the menu's overlay
+			if ev.target.closest("input, textarea, select, [contenteditable]") then return
+			if ev.shiftKey or (keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.currentTarget.contains(html.activeElement)) then ev.preventDefault
 			
 		if isOpen	
 			overlay backgroundColor:overlayColor, display:block, zIndex:100
