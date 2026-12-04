@@ -1,7 +1,9 @@
 global static class html
 	Dragging dragging	// The item the user pressed or drags (null if there is none)
 	private DropZone[] dropZones	// The lists forDraggable drew during the last refresh
+	private AreaDropZone[] dropAreas	// The elements dropArea made drop targets during the last refresh
 	private bool dragEnded	// Suppresses the click that follows the drop
+	const Style defaultDropPreview = {backgroundColor:#000000, opacity:0.05, borderRadius:4}	// The look of a drop preview (forDraggable, drawDropPreview)
 	private dynamic dragStyleSheet	// Enabled while an item is dragged
 
 	// Draw a list of items that the user can reorder and move into other lists of the same group by dragging them.
@@ -13,6 +15,7 @@ global static class html
 	// Pressing a selected item (isSelected) drags the selected items of all lists of the group along: they leave their lists and follow it as a
 	// stack with their number, the drop preview has the size of the pressed item. They are dropped together and in their order (that of the
 	// lists, then of their items): onDrop is called for each of them, the first one goes between prev and next, each following one after the one before.
+	// Elements that aren't lists can take the items too, e.g. text that goes where a caret is (dropArea).
 	// A list where dropping copies an item (copies) shows that while the item is over it: the item is also drawn where it was. onDrop
 	// makes the copy. The badge at the top right of the pressed item can tell what dropping it on a list does (badge), and onDragOver
 	// tells where the item is, so the app can draw what a drop there would change.
@@ -27,7 +30,7 @@ global static class html
 	importance:4
 	global forDraggable: T[] items	// The items to draw
 		                 float angleWhileDragging = 0	// Rotate the dragged item by this angle in degrees
-		                 Style dropPreview = {backgroundColor:#000000, opacity:0.05, borderRadius:4}	// The style of the drop preview, which has the size of the dragged item unless you specify width or height
+		                 Style dropPreview = defaultDropPreview	// The style of the drop preview, which has the size of the dragged item unless you specify width or height
 		                 string group = null	// Items can be moved between lists of the same group (by default, lists drawn by the same line of code)
 		                 void(T it, int i) do	// Draw the item
 		                 string(T it) keyOf = null	// A unique key of the item (by default its index): its elements follow it when items are added, removed or moved before it, so a field that is being edited keeps its item and the focus
@@ -47,8 +50,7 @@ global static class html
 		Dragging d = dragging?.started ? dragging : null
 		if d and d.source.element == zone.element then d.source = zone
 		if d and d.zone.element == zone.element then d.zone = zone
-		// Only lists of the same group exchange items, so the list the item is over has the same item type. Back where it was, it isn't copied
-		ItemDropZone<T> target = d ? cast d.zone : null
+		// Back where it was, the item isn't copied
 		bool returns = d and d.zone.element == d.source.element and d.index == d.returnIndex
 		int index = 0
 		for item in items
@@ -61,13 +63,13 @@ global static class html
 				if d?.zone == zone and d.index == index then d.preview = div key:"dropPreview", style:withDraggedSize(dropPreview)
 				index++
 			// A dragged item that a drop there copies stays where it was too, without reacting to the pointer
-			else if not returns and target.copies != null and target.copies(item, d.index)
+			else if not returns and d.zone.copiesItem(item, d.index)
 				zone.copiedElements.add div key:"{key}:copy", display:"contents", pointerEvents:none
 					do item, i
 			wrapper := div key:key, onPointerDown:startDrag ., zone, i, angleWhileDragging
 				do item, i
 				// The badge at the top right of the pressed item: what a drop there does, otherwise the number of dragged items
-				string badgeText = isPressed and target.badge != null ? target.badge(item, d.index) : ""
+				string badgeText = isPressed ? d.zone.badgeOf(item, d.index) : ""
 				if isPressed and not badgeText and d.items.length > 1 then badgeText = "{d.items.length}"
 				if badgeText
 					div badgeText, key:"dragCount", position:absolute, top:-8, right:-8, minWidth:20, height:20, boxSizing:"border-box", padding:{topAndBottom:0 leftAndRight:6}, borderRadius:10,
@@ -86,13 +88,38 @@ global static class html
 			else         d.hint = null
 			moveHint
 
+	// Lets the parent element take the items of a group that are dragged over it, wherever in it the pointer is (e.g. text that goes where a
+	// caret is), instead of the lists of the group (forDraggable). While the pointer is over it, the items are dropped there if canDrop allows
+	// them (otherwise they go back where they were), and are also drawn where they were: dropping them here doesn't move them. at is where
+	// they go, relative to the element: just above the dragged item at the pointer's x, so the item doesn't hide what is there.
+	// Returns whether the dragged items are over it and can be dropped, e.g. to draw a drop preview (drawDropPreview)
+	importance:4
+	global bool dropArea: string group	// The group of the lists whose items can be dropped here
+		              stored bool(dynamic it) canDrop = null	// Whether the item can be dropped here (if null, every item can)
+		              stored void(Vector2 at) onDragOver = null	// The items were dragged to at (on every move of the pointer)
+		              stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl) onDrop = null	// The user dropped the items (in the order of the lists and of their items) at at, cmdOrCtrl tells whether CmdOrCtrl was held
+		AreaDropZone area = {element:parentNode, group, canDrop, onDragOver, onDrop}
+		dropAreas.add area
+		Dragging d = dragging?.started ? dragging : null
+		if not d or d.zone.element != area.element then return false
+		// Every refresh creates new areas, so the drag switches to this one
+		AreaDropZone previous = cast d.zone
+		area.position = previous.position
+		d.zone = area
+		d.hint = null
+		return true
+
+	// The drop preview of the dragged items where a drop on a dropArea puts them, drawn by the app while dropArea returns true
+	global drawDropPreview: Style style = {}	// Added to the style of the drop preview (defaultDropPreview), which has the size of the dragged item unless you specify width or height
+		dragging.preview = div key:"dropPreview", style:withDraggedSize(defaultDropPreview, style)
+
 	// The wrapper of an item doesn't generate a box, unless the item is dragged
 	private js void setContentsOnly: HTMLElement wrapper
 		if(wrapper.style.cssText != "display: contents;") wrapper.style.cssText = "display:contents"
 
-	// The style of the drop preview with the size and margins of the dragged item, unless the style specifies them
-	private js Style withDraggedSize: Style style
-		return {...html.dragging.previewStyle, ...style}
+	// The style of the drop preview with the size and margins of the dragged item, unless the styles specify them
+	private js Style withDraggedSize: Style style, Style more = null
+		return {...html.dragging.previewStyle, ...style, ...more}
 
 	// The pressed item follows the pointer, the items dragged along are stacked behind it (rank 1, 2, ...), up to three of them visible
 	private js void placeDragged: HTMLElement element, int rank
@@ -169,6 +196,21 @@ global static class html
 		const d = html.dragging, s = system.scale, group = html.dropZones.filter(z => z.group == d.source.group), dragged = [d.element, ...group.flatMap(z => z.draggedAlong)]
 		dragged.forEach((element, rank) => html.placeDragged(element, rank))
 		html.moveHint()
+		// An area under the pointer (dropArea) takes the items, the lists don't: they go there or, if it doesn't accept them, back where they were
+		const hit = document.elementFromPoint(d.x, d.y), area = html.dropAreas.findLast(a => a.group == d.source.group && a.element.contains(hit))
+		if(area) {
+			const r = area.element.getBoundingClientRect()
+			area.position = new Vector2((d.x - r.left)/s, (d.y - d.offsetY - r.top)/s - 4)
+			const [zone, index] = area.accepts(d, 0) ? [area, 0] : [d.source, d.returnIndex]
+			if(zone == area) area.dragOver(d)
+			if(zone != d.zone || index != d.index) {
+				d.zone = zone
+				d.index = index
+				if(zone != area) zone.dragOver(d)
+				html.refresh()
+			}
+			return
+		}
 		const centerX = d.x + d.toCenterX, centerY = d.y + d.toCenterY
 		// Measured without the preview and the copies of the dragged items (copies of forDraggable), which stand where the item would
 		// go back to. Without them their scrolling ancestors may be too short for their scroll positions (scrolled to the end): the browser
@@ -209,7 +251,7 @@ global static class html
 		}).filter(({v}) => v.left <= v.right && v.top <= v.bottom)
 		// Whether a starts right of b (horizontal) or below b
 		const follows = (a, b, horizontal) => horizontal ? a.left >= b.right - 1 && a.top < b.bottom && a.bottom > b.top : a.top >= b.bottom - 1 && a.left < b.right && a.right > b.left
-		let zone = d.zone, index = d.index, best = Infinity
+		let [zone, index] = d.zone.isArea() ? [d.source, d.returnIndex] : [d.zone, d.index], best = Infinity
 		for(const {z, style, r, area, v, horizontal} of zones) {
 			const start = horizontal ? "left" : "top", end = horizontal ? "right" : "bottom", center = horizontal ? centerX : centerY
 			const across = horizontal ? Math.max(v.top - centerY, 0, centerY - v.bottom) : Math.max(v.left - centerX, 0, centerX - v.right)
@@ -328,7 +370,7 @@ class Dragging
 	float itemWidth, itemHeight	// The size of the item without margins
 	float marginX, marginY	// The sum of the horizontal and the vertical margins of the item
 	Style previewStyle	// The size and margins of the item
-	DropZone zone	// The list the item will be dropped into
+	DropZone zone	// The list or area (dropArea) the item will be dropped into
 	HTMLElement preview	// The drop preview in that list
 	int index	// The position in that list, not counting the dragged items
 	bool cmdOrCtrl	// The user holds Cmd (Apple devices) or Ctrl (everywhere else)
@@ -349,6 +391,9 @@ class DropZone
 	bool accepts: Dragging d, int index	// Whether the dragged items can be dropped at index
 		return true
 	addDraggedItems: Dragging d, dynamic[] dragged	// Adds the items of this list that are dragged
+	bool isArea => false	// An element of dropArea, not a list
+	bool copiesItem: dynamic item, int index => false	// Whether dropping the item at index copies it: while it is dragged there, it is also drawn where it was
+	string badgeOf: dynamic item, int index => ""	// The text at the top right of the pressed item while it is over index (none if empty)
 
 DropZone ItemDropZone<T>
 	T[] items
@@ -358,6 +403,9 @@ DropZone ItemDropZone<T>
 	stored void(T it, int index) onDragOver = null
 	stored bool(T it, int index) copies = null
 	stored string(T it, int index) badge = null
+
+	override bool copiesItem: dynamic item, int index => copies != null and copies(item, index)
+	override string badgeOf: dynamic item, int index => badge != null ? badge(item, index) : ""
 
 	// Call canDrop with each dragged item, unless they go back where the pressed one was
 	bool accepts: Dragging d, int index
@@ -389,3 +437,27 @@ DropZone ItemDropZone<T>
 		for item in droppedItems
 			onDrop item, prev, rest[d.index], d.cmdOrCtrl
 			prev = item
+
+// An element that dropArea made a drop target: it takes the dragged items wherever the pointer is in it
+DropZone AreaDropZone
+	Vector2 position	// Where the items go, relative to the element
+	stored bool(dynamic it) canDrop = null
+	stored void(Vector2 at) onDragOver = null
+	stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl) onDrop = null
+
+	override bool accepts: Dragging d, int index
+		if canDrop == null then return true
+		for item in d.items
+			if not canDrop(item) then return false
+		return true
+
+	dragOver: Dragging d
+		if onDragOver != null then onDragOver position
+
+	drop: Dragging d, dynamic[] dragged
+		if onDrop != null then onDrop dragged, position, d.cmdOrCtrl
+
+	override bool isArea => true
+
+	// Dropping here doesn't move the items
+	override bool copiesItem: dynamic item, int index => true
