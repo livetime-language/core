@@ -25,6 +25,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A `for x in list` inside a loop over `i` declares its own index `i` before it evaluates `list`, so `list` can't use the outer `i` ("Cannot access 'i' before initialization"): name the outer loop variable otherwise.
 - A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
 - A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
+- A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
