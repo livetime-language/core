@@ -186,7 +186,7 @@ static class app
 
 The layout changes `root` in place (it never replaces the object), so you can also keep `root` inside a bigger settings object and save that. Never put panels or HTML elements into the arrangement: saving compares and copies it deeply.
 
-If the saved arrangement doesn't mention a panel (say you added a new panel in a later version of your app), the layout gives it a place automatically: in the switcher the user used last (it has the keyboard focus or was clicked last; sidebars, whose shown panel has `tabTogglesVisibility`, don't count), otherwise in the largest switcher, or for a fixed panel at the start.
+If the saved arrangement doesn't mention a panel (say you added a new panel in a later version of your app), the layout gives it a place automatically: in the switcher the user used last (it has the keyboard focus or was clicked last; sidebars, whose shown panel has `tabTogglesVisibility`, don't count), otherwise in the largest switcher that isn't a sidebar, or for a fixed panel at the start.
 
 ## 9. A default arrangement
 

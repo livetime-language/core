@@ -40,6 +40,7 @@ global transient skipInit unit system
 	bool hasNativeTitleBar = true	// Whether the system draws the title bar. Without it (titleBarStyle "hidden" or "hiddenInset" of boot.js) the page draws it (html.titleBar)
 	bool isFullScreen
 	bool isMaximized
+	public inline js bool primaryPointerIsTouch() matchMedia("(pointer: coarse)").matches	// A finger on a touch screen, where focusing a text field brings up the onscreen keyboard
 	
 	// Location
 	public inline js string url	=> location.href

@@ -25,7 +25,7 @@ class PanelDrag
 // panel left disappears. The arrangement (root) is plain data of the panels' keys and sizes: save it when onChange is called and give it
 // back to restore it. The panels come from panels whenever they are needed, so they can change with what the app shows: e.g. those of the
 // selected item, which take the places of the previous item's panels with the same keys (Panel.place). A panel without a place goes to the
-// switcher the user used last (activeSwitcher), otherwise to the largest one (mainSwitcher), a fixed panel to the start of root. Panels get show when they become visible and hide when they no
+// switcher the user used last (activeSwitcher), otherwise to the largest one that isn't a sidebar's (mainSwitcher), a fixed panel to the start of root. Panels get show when they become visible and hide when they no
 // longer are. Projects use it with the tag "layout" (.livetime/targets.lc).
 // Example:
 //     app
@@ -42,12 +42,12 @@ Layout
 	void()	onChange = null	// The user changed the arrangement or a size: save root
 	void(PanelSwitcher switcher, bool left) drawToolbar = null	// Draws buttons in the header of a switcher: after its tabs (left) or at its right end
 	void(PanelSwitcher switcher) hideSwitcher = null	// Hides the switcher (Panel.tabTogglesVisibility), e.g. by hiding a sidebar. Without it, its panels get Panel.hidden
-	void(Panel panel) drawCloseButton = null	// Draws the cross of a closeable panel (Panel.closeable) that calls Panel.close, e.g. like the buttons of drawToolbar. Without it, the layout draws closeIcon
-	string	closeIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"	// The cross of a closeable panel (Panel.closeable), drawn in tabColor
+	void(PanelSwitcher switcher, string tooltip) drawDismissButton = null	// Draws the cross of a switcher with the tooltip, which calls dismissShownPanel, e.g. like the buttons of drawToolbar. Without it, the layout draws closeIcon
+	string	closeIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"	// The cross of a switcher (dismissShownPanel), drawn in tabColor
 	Color	tabColor = #004979
 	Color	dividerColor = #00000018
 	float	minimumSize = 120	// Resizing keeps nodes at least this wide or high
-	PanelSwitcher	mainSwitcher	// The largest switcher of the last draw
+	PanelSwitcher	mainSwitcher	// The largest switcher that isn't a sidebar's, measured after each draw
 	PanelSwitcher	activeSwitcher	// The switcher that has the keyboard focus or was clicked last, not one of a sidebar (Panel.tabTogglesVisibility): new panels go there
 	bool	tracksActiveSwitcher
 	Panel[]	visiblePanels	// What the last draw showed
@@ -163,7 +163,7 @@ Layout
 	// another switcher where panels of other items have it
 	open: Panel panel, bool focus = false
 		if activeSwitcher and not panel.fixed and not activeSwitcher.keys.includes(panel.placeKey) and collectSwitchers.includes(activeSwitcher) and findPanels.includes(panel)
-			movePlace panel.placeKey, {node:activeSwitcher, position:Center}
+			movePlaceWithoutShowingPanel panel.placeKey, {node:activeSwitcher, position:Center}
 		show panel, focus
 
 	// Shows a panel that goes with another one, e.g. what an agent shows the user beside its chat, without the keyboard focus. A panel
@@ -173,14 +173,15 @@ Layout
 		PanelSwitcher otherSwitcher = other and not panel.fixed ? findSwitcher(other.placeKey) : null
 		PanelSwitcher current = findSwitcher(panel.placeKey)
 		if otherSwitcher and apart and (not current or current == otherSwitcher)
-			PanelSwitcher target = largestSwitcherExcept(otherSwitcher)
-			if target then movePlace panel.placeKey, {node:target, position:Center}
-			else movePlace panel.placeKey, {node:otherSwitcher, position:Right, extent:widthOf(otherSwitcher) / 2}
+			PanelSwitcher target = findLargestNonSidebarSwitcherExcept(otherSwitcher)
+			if target then movePlaceWithoutShowingPanel panel.placeKey, {node:target, position:Center}
+			else movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Right, extent:widthOf(otherSwitcher) / 2}
 		else if otherSwitcher and not apart and not current
-			movePlace panel.placeKey, {node:otherSwitcher, position:Center}
+			movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Center}
 		show panel
 
-	private js PanelSwitcher largestSwitcherExcept: PanelSwitcher excluded
+	// The largest switcher of the last draw other than excluded whose shown panel isn't a sidebar's (Panel.tabTogglesVisibility), null if none
+	private js PanelSwitcher findLargestNonSidebarSwitcherExcept: PanelSwitcher excluded
 		const all = this.findPanels()
 		let largest = null, largestArea = 0
 		this.drawnSwitchers.forEach((switcher, i) => {
@@ -231,15 +232,6 @@ Layout
 		placePanels all
 		html.style ".layoutTabs::-webkit-scrollbar", "display:none"
 		html.style ".layoutTabs", "scrollbar-width:none"
-		// The largest switcher of the last draw that is still there
-		mainSwitcher = null
-		float largestArea = -1
-		PanelSwitcher[] switchers = collectSwitchers
-		for drawnSwitchers
-			float area = switcherElements[i].clientWidth * switcherElements[i].clientHeight
-			if area > largestArea and switchers.includes(.)
-				mainSwitcher = .
-				largestArea = area
 		Panel[] previouslyVisible = visiblePanels
 		visiblePanels = []
 		drawnSwitchers = []
@@ -248,12 +240,17 @@ Layout
 		// After the draw, so they can refresh
 		Panel[] hidden = previouslyVisible.filter(not visiblePanels.includes(.))
 		Panel[] shown = visiblePanels.filter(not previouslyVisible.includes(.))
-		if hidden.length > 0 or shown.length > 0
-			delay 0
-				for p in hidden
-					p.hide
-				for p in shown
-					p.show
+		delay 0
+			for p in hidden
+				p.hide
+			for p in shown
+				p.show
+			// The largest switcher changes with the arrangement and the window: the layout is drawn again at once, not by the next refresh,
+			// which could come from pressing a button that the toolbars of mainSwitcher would move away from (no click)
+			PanelSwitcher largestNonSidebarSwitcher = findLargestNonSidebarSwitcherExcept(null)
+			if largestNonSidebarSwitcher != mainSwitcher
+				mainSwitcher = largestNonSidebarSwitcher
+				refresh
 
 	// Whether the node shows a panel
 	bool isNodeShown: LayoutNode node, Panel[] all
@@ -323,9 +320,10 @@ Layout
 					dragOver ev, {node:split, position:Between, index:childIndex, extent:(before + after) / 4}
 				onDrop:dropDragged ev
 
-	// The tabs of the panels, the toolbars, the cross of a closeable panel and the panel it shows. The left and right margins are the
+	// The tabs of the panels, the toolbars, the cross (dismissShownPanel) and the panel it shows. The left and right margins are the
 	// padding of the panel, so a panel can reach into them. The tabs scroll horizontally if they don't fit. A click on the tab of the shown
-	// panel hides the switcher if the panel has tabTogglesVisibility
+	// panel hides the switcher if the panel has tabTogglesVisibility, as its cross does. The cross is drawn for a sidebar, a closeable panel
+	// and a panel that can move to another switcher that isn't a sidebar's
 	void drawSwitcher: PanelSwitcher switcher, Panel[] all, string flex
 		Panel shown = findShownPanel(switcher, all)
 		Panel[] tabs = (findPanelsOf(switcher, all)).filter(not .tabHidden)
@@ -353,11 +351,7 @@ Layout
 							cursor:pointer
 							onClick:
 								if not selected or not p.tabTogglesVisibility then show p, focus:true
-								else if hideSwitcher != null then hideSwitcher(switcher)
-								else
-									for q in findPanelsOf(switcher, all)
-										q.hidden = true
-									refresh
+								else dismissShownPanel switcher
 							onDragStart:startDrag ev, p
 							onDragEnd:endDrag
 					if target != null and (target.beforeKey == "" or tabs.none(.placeKey == target.beforeKey)) then drawTabPreview
@@ -365,16 +359,52 @@ Layout
 				if drawToolbar != null then drawToolbar switcher, true
 				div flex:1
 				if drawToolbar != null then drawToolbar switcher, false
-				if shown.closeable and drawCloseButton != null then drawCloseButton shown
-				else if shown.closeable
-					div text:closeIcon, title:"Close {shown.title}", width:30, height:30, flexShrink:0, borderRadius:8, display:flex, alignItems:center, justifyContent:center, cursor:pointer,
-						color:tabColor, styleWhenHovering:{backgroundColor:"#0000000b"}, onClick:shown.close
+				bool anotherNonSidebarSwitcherIsShown = collectSwitchers.any(. != switcher and findShownPanel(., all)?.tabTogglesVisibility == false)
+				if shown.tabTogglesVisibility or shown.closeable or anotherNonSidebarSwitcherIsShown
+					string tooltip = shown.tabTogglesVisibility ? "Hide Sidebar" : shown.closeable ? "Close {shown.title}" : "Move {shown.title} to the Other Group"
+					if drawDismissButton != null then drawDismissButton switcher, tooltip
+					else
+						div text:closeIcon, title:tooltip, width:30, height:30, flexShrink:0, borderRadius:8, display:flex, alignItems:center, justifyContent:center, cursor:pointer,
+							color:tabColor, styleWhenHovering:{backgroundColor:"#0000000b"}, onClick:dismissShownPanel switcher
 			// The panel
 			row flex:1, minHeight:0, overflow:hidden, padding:{0 8 0 8}, position:relative
 				shown.draw
 				drawDropZone switcher, centerAllowed:true
 		drawnSwitchers.add switcher
 		switcherElements.add element
+
+	// The user dismisses the panel a switcher shows with its cross (drawSwitcher), or a sidebar with a click on its shown tab: a sidebar
+	// (Panel.tabTogglesVisibility) hides (hideSwitcher, without it its panels get hidden), a closeable panel closes, another one goes to the
+	// end of the tabs of the largest other switcher that isn't a sidebar's, which keeps showing its panel. The keyboard focus goes to the
+	// panel the switcher shows then, otherwise to the one that other switcher shows. A switcher that no longer shows a panel is dismissed
+	// too: the places it still has (kept by Layout.close with keepPlace, or of the panels of other items) go to that other switcher, so their
+	// panels don't split the layout again when they come back. Not those of sidebar panels: they stay with the sidebar, also while it is hidden
+	dismissShownPanel: PanelSwitcher switcher
+		Panel[] all = findPanels
+		Panel dismissed = findShownPanel(switcher, all)
+		if not dismissed then return
+		PanelSwitcher largestOtherSwitcher = findLargestNonSidebarSwitcherExcept(switcher)
+		if dismissed.tabTogglesVisibility
+			if hideSwitcher != null then hideSwitcher(switcher)
+			else
+				for panel in findPanelsOf(switcher, all)
+					panel.hidden = true
+		else if dismissed.closeable then dismissed.close
+		else if largestOtherSwitcher then movePlaceWithoutShowingPanel dismissed.placeKey, {node:largestOtherSwitcher, position:Center}
+		all = findPanels
+		Panel panelToFocus = findShownPanel(switcher, all)
+		if not panelToFocus and largestOtherSwitcher
+			if not dismissed.tabTogglesVisibility
+				string[] sidebarPlaces = (all.filter(.tabTogglesVisibility)).map(.placeKey)
+				string[] placesToMove = switcher.keys.filter(not sidebarPlaces.includes(.))
+				if placesToMove.length > 0
+					largestOtherSwitcher.keys.addRange placesToMove
+					switcher.keys.remove placesToMove
+					removeEmptyNodes root
+					notifyChange
+			panelToFocus = findShownPanel(largestOtherSwitcher, all)
+		if panelToFocus then show panelToFocus, focus:true
+		else refresh
 
 	// The user focused or clicked into a drawn switcher: new panels go there, unless it is a sidebar, whose panel toggles its visibility.
 	// Then they go where they went before, e.g. a file opened in the Explorer to the editors. What draws according to it is drawn again
@@ -475,17 +505,17 @@ Layout
 		ev.preventDefault
 		ev.stopPropagation
 		drag = null
-		movePanel dropped.key, dropped.target
+		movePlaceAndShowPanel dropped.key, dropped.target
 
 	// Moves the place of a panel, which its switcher shows then
-	movePanel: string key, PanelDropTarget target
-		movePlace key, target
+	movePlaceAndShowPanel: string key, PanelDropTarget target
+		movePlaceWithoutShowingPanel key, target
 		findSwitcher(key).history.add key
 		refresh
 
-	// Moves the place of a panel without showing it: show does, after it hid what the switcher showed (its draw would show the panel
-	// before show could call Panel.show)
-	movePlace: string key, PanelDropTarget target
+	// Moves the place of a panel without showing it: the switcher it goes into keeps showing its panel (a new one shows it, its only one).
+	// show shows it after it hid what the switcher showed (its draw would show the panel before show could call Panel.show)
+	movePlaceWithoutShowingPanel: string key, PanelDropTarget target
 		PanelSwitcher source = findSwitcher(key)
 		bool intoSwitcher = target.position == Tab or target.position == Center
 		PanelSwitcher destination = PanelSwitcher(size:target.extent)

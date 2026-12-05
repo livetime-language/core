@@ -9,8 +9,8 @@ Panel
 	bool	autoWidth	// As wide as its content needs, the user can't change its width
 	bool	hidden	// The Layout leaves it out as if it didn't have it, setCommands still runs
 	bool	tabHidden	// Has no tab in its switcher, which still shows it if it is the panel shown last
-	bool	closeable	// While its switcher shows it, a cross at the right end of the switcher's header calls close
-	bool	tabTogglesVisibility	// A click on its tab while its switcher shows it hides the switcher (Layout.hideSwitcher), e.g. the panels of a sidebar
+	bool	closeable	// While its switcher shows it, the cross at the right end of the switcher's header calls close (Layout.dismissShownPanel)
+	bool	tabTogglesVisibility	// A click on its tab while its switcher shows it, or the switcher's cross, hides the switcher (Layout.hideSwitcher), e.g. the panels of a sidebar
 	bool	isPanelStarted
 
 	// The key of its place in a Layout
