@@ -2464,8 +2464,11 @@ internal skipInit transient unit gizmo
 				isManipulating = false
 				system.sendToEditor {type:"endManipulation",  influences}
 		
-		// Only now: the influences of a touch up need the position of the touch down
-		if inputType == TouchUp then touchDownPos = Vector2.none
+		// Only now: the influences of a touch up need the position of the touch down. The editor may show the selected code now, a
+		// layout change while the pointer is down would move the app under it
+		if inputType == TouchUp
+			touchDownPos = Vector2.none
+			system.sendToEditor({type:"release"})
 			
 	private js void setCursor: string cursor
 		document.body.style.cursor = cursor
