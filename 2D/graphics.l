@@ -2274,6 +2274,12 @@ internal skipInit transient unit gizmo
 	private inline js int cursorPos() _cursorPos
 	private inline js int codeId() _codeId
 	
+	// Where the editor's cursor is (findInfluencedItems finds the item there in each replay): a click sets it at once, so the replay that
+	// follows keeps the new selection before the editor sets its cursor there
+	private js void selectInCode: string file, int pos
+		window._cursorFile = file
+		window._cursorPos = pos
+	
 	private findInfluencedItems
 		items.clear
 		cursorLocation = null
@@ -2325,7 +2331,6 @@ internal skipInit transient unit gizmo
 	private int waitingForCodeId
 	private float aspectRatio
 	private bool isManipulating
-	private float lastSendTime
 	private bool showSelection = false
 	
 	clear
@@ -2338,14 +2343,12 @@ internal skipInit transient unit gizmo
 		items.clear
 		min = Vector2.none
 		max = Vector2.none
-		lastSendTime = 0
 	
 	internal onTouch: InputEventType inputType, int id, Vector2 pixelPos, Vector2 referencePos, shift = false, alt = false, cmdOrCtrl = false	
 		if system.playMode != Manipulator then return
 		let movedSinceTouchDown = (referencePos manhattanDistanceTo touchDownPos) > 8
 		let insideGizmo = referencePos >= gizmo.min and referencePos <= gizmo.max
-		if inputType == TouchDown	then touchDownPos = referencePos; touchDownInsideGizmo = insideGizmo; else
-		if inputType == TouchUp	then touchDownPos = Vector2.none
+		if inputType == TouchDown then touchDownPos = referencePos; touchDownInsideGizmo = insideGizmo
 			
 		// Which handle are we currently hovering over?
 		if items and touchDownPos == Vector2.none
@@ -2384,14 +2387,17 @@ internal skipInit transient unit gizmo
 					let selectedStackItem = overItems[locationIndex++ mod overItems.length]
 					cursorLocation = selectedStackItem.location
 					cursorItem = selectedStackItem.item
+					selectInCode cursorLocation.file, cursorLocation.start
 					system.sendToEditor({type:"select", cursorFile:cursorLocation.file, cursorPos:cursorLocation.start})
 					showSelection = true
 					system.replay updateMedia:false
 				else
-					// Deselect
+					// Deselect, so that dragging the empty space doesn't move the item that was selected
 					cursorLocation = null
 					locationIndex = 0
 					showSelection = false
+					selectInCode null, -1
+					system.sendToEditor({type:"deselect"})
 					system.replay updateMedia:false
 		
 		if cursorLocation
@@ -2424,7 +2430,7 @@ internal skipInit transient unit gizmo
 						influences.add {cursorLocation.file, cursorLocation.start, cursorLocation.end, deltas:[.5*deltas[0]*handle.x, .5*deltas[1]*handle.y]}
 					else
 						// Add new position
-						influences.add {cursorLocation.file, cursorLocation.end, cursorLocation.end, deltas:[.5*deltas[0]*handle.x, .5*deltas[1]*handle.y], initialValues:[0,0], label:"position"}
+						influences.add {cursorLocation.file, cursorLocation.end, cursorLocation.end, deltas:[.5*deltas[0]*handle.x, .5*deltas[1]*handle.y], initialValues:[0,0], label:"pos"}
 				else
 				if cursorItem.location != cursorLocation
 					// Change existing position
@@ -2438,12 +2444,10 @@ internal skipInit transient unit gizmo
 					influences.add {cursorLocation.file, cursorLocation.start, cursorLocation.end, deltas:[referencePos.x - touchDownPos.x, referencePos.y - touchDownPos.y]}
 				else
 					// Add new position
-					influences.add {cursorLocation.file, cursorLocation.end, cursorLocation.end, deltas:[referencePos.x - touchDownPos.x, referencePos.y - touchDownPos.y], initialValues:[0,0], label:"position"}
+					influences.add {cursorLocation.file, cursorLocation.end, cursorLocation.end, deltas:[referencePos.x - touchDownPos.x, referencePos.y - touchDownPos.y], initialValues:[0,0], label:"pos"}
 				
-			// Send manipulation to editor
-			let realtime = Time.realtime
-			if inputType == TouchMove and touchDownPos and codeId >= waitingForCodeId and realtime > lastSendTime + 100
-				lastSendTime = realtime
+			// Send manipulation to editor, a move only once the editor's code of the previous one arrived (codeId)
+			if inputType == TouchMove and touchDownPos and codeId >= waitingForCodeId
 				if not isManipulating and movedSinceTouchDown
 					// Start manipulation as soon as we dragged more than a certain threshold
 					isManipulating = true
@@ -2456,9 +2460,12 @@ internal skipInit transient unit gizmo
 					system.sendToEditor {type:"moveManipulation", influences, codeId:++waitingForCodeId}
 
 			if inputType == TouchUp && isManipulating
-				// End manipulation
+				// End manipulation with the deltas of where the pointer was released
 				isManipulating = false
 				system.sendToEditor {type:"endManipulation",  influences}
+		
+		// Only now: the influences of a touch up need the position of the touch down
+		if inputType == TouchUp then touchDownPos = Vector2.none
 			
 	private js void setCursor: string cursor
 		document.body.style.cursor = cursor

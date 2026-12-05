@@ -326,6 +326,7 @@ HTMLElement WebView
 	native void(string url) onUrlChanged
 	native void() onLoaded
 	native void(string error) onLoadFailed
+	native void(string channel, dynamic message) onMessage
 	bool hasHandlers
 	
 	inline js void downloadURL(string url) this.downloadURL(url)
