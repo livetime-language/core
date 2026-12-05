@@ -371,6 +371,39 @@ transient storage
 			}
 		}
 
+	// Delete the folder at relative or absolute path with everything in it using Capacitor/Node/File System API, or IndexedDB if the base
+	// path is null. Nothing happens if it doesn't exist, throws if it can't be deleted. Node retries while other processes change it
+	// (Finder writes a .DS_Store into a folder that was just emptied, Windows keeps files that are in use)
+	async js async void deleteFolder: string path
+		                              BasePathType basePath = Custom
+		const base = await this.resolveBase(basePath);
+		try {
+			switch (this.backend(base)) {
+				case "capacitor":
+					await Capacitor.Plugins.Filesystem.rmdir({path: this.joinPath(path, base), recursive: true});
+					break;
+				case "node":
+					await this.nodeModule("fs").promises.rm(this.joinPath(path, base), {recursive: true, force: true, maxRetries: 5});
+					break;
+				case "fsapi": {
+					const parts = path.split("/").filter(p => p.length), name = parts.pop();
+					let dir = base;
+					for (const part of parts) dir = await dir.getDirectoryHandle(part);
+					await dir.removeEntry(name, {recursive: true});
+					break;
+				}
+				default: {
+					// The files whose paths start with "<folder>/": "0" is the character after "/"
+					const folder = path.replace(/\/+$/, ""), store = await this.idbStore("readwrite");
+					await new Promise((resolve, reject) => {
+						const r = store.delete(IDBKeyRange.bound(folder + "/", folder + "0", false, true));
+						r.onsuccess = () => resolve();
+						r.onerror = () => reject(r.error);
+					});
+				}
+			}
+		} catch (e) { if (await this.exists(path, basePath)) throw e; }
+
 	// Create a folder and the folders it is in (relative or absolute path) using Capacitor/Node. Throws on other platforms
 	async js async void createDirectory: string path
 		                                 BasePathType basePath = Custom
