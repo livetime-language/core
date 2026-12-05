@@ -104,8 +104,8 @@ global static class html
 			
 		if styleWhenHovering != null
 			Style styleWhenNotHovering = getStyleToRevert originalStyle:style, styleWhenHovering
-			element.onpointerover = setStyle(element, styleWhenHovering)
-			element.onpointerout  = setStyle(element, styleWhenNotHovering)
+			element.onpointerover = setStyle(element, styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
+			element.onpointerout  = setStyle(element, styleWhenNotHovering); if attributes?.onPointerOut != null then attributes.onPointerOut(.)
 		
 		if styleWhenFocused != null
 			Style styleWhenNotFocused = getStyleToRevert originalStyle:style, styleWhenFocused
