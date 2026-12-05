@@ -359,6 +359,7 @@ Layout
 				if drawToolbar != null then drawToolbar switcher, true
 				div flex:1
 				if drawToolbar != null then drawToolbar switcher, false
+				shown.drawHeaderItems
 				bool anotherNonSidebarSwitcherIsShown = collectSwitchers.any(. != switcher and findShownPanel(., all)?.tabTogglesVisibility == false)
 				if shown.tabTogglesVisibility or shown.closeable or anotherNonSidebarSwitcherIsShown
 					string tooltip = shown.tabTogglesVisibility ? "Hide Sidebar" : shown.closeable ? "Close {shown.title}" : "Move {shown.title} to the Other Group"

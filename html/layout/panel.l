@@ -25,6 +25,9 @@ Panel
 		if not isPanelStarted
 			isPanelStarted = true
 			start
+	// Draws items of the panel into the header of its switcher while the switcher shows it: at the right, after the buttons of
+	// Layout.drawToolbar, e.g. arrows to the other pages of the panel
+	drawHeaderItems
 	// Tells what the commands of the panel do right now. A Layout calls it before each draw for each of its panels, shown tells whether
 	// the panel is visible: the others can offer commands too
 	setCommands: bool shown

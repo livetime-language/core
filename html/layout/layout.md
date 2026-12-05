@@ -29,6 +29,7 @@ app
 - `closeable`: its switcher's cross calls `close`, which the panel implements (remove it from `panels`, call `layout.close`).
 - `tabTogglesVisibility`: its switcher is a sidebar while it shows the panel. A click on its tab while it is shown, or the switcher's cross, hides the switcher (`layout.hideSwitcher`, without it the switcher's panels get `hidden`).
 - Lifecycle: `start` (first time visible), `show` (became visible), `hide` (no longer visible), `focus`, `setCommands: bool shown`.
+- `drawHeaderItems`: draws into its switcher's header while shown, at the right after `drawToolbar`'s buttons (e.g. a pager).
 
 ## Layout
 - `root: PanelSplit`: the arrangement, plain data (`PanelSplit{vertical, children}`, `PanelSwitcher{keys, history}`, `FixedPanelPlace{key}`, each with `size` in px). Changed in place; save it in `onChange` (e.g. `object.toYaml`, restore with `object.fromYaml`). Never put panels or elements into it.
