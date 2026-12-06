@@ -167,17 +167,18 @@ Layout
 		show panel, focus
 
 	// Shows a panel that goes with another one, e.g. what an agent shows the user beside its chat, without the keyboard focus. A panel
-	// without a place goes into other's switcher. With apart it goes into another switcher than other's: the one it has a place in, otherwise
-	// the largest switcher of the last draw that isn't a sidebar's (Panel.tabTogglesVisibility), otherwise a new one right of other's
+	// without a place goes into other's switcher. With apart it doesn't hide other: a panel without a place, or one in the switcher that shows
+	// other, goes into the largest switcher of the last draw that isn't a sidebar's (Panel.tabTogglesVisibility), otherwise into a new one
+	// right of other's, or into other's while other isn't shown. Other panels stay in their switcher: nothing splits while other is hidden
 	showWith: Panel panel, Panel other, bool apart = false
 		PanelSwitcher otherSwitcher = other and not panel.fixed ? findSwitcher(other.placeKey) : null
-		PanelSwitcher current = findSwitcher(panel.placeKey)
-		if otherSwitcher and apart and (not current or current == otherSwitcher)
-			PanelSwitcher target = findLargestNonSidebarSwitcherExcept(otherSwitcher)
-			if target then movePlaceWithoutShowingPanel panel.placeKey, {node:target, position:Center}
-			else movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Right, extent:widthOf(otherSwitcher) / 2}
-		else if otherSwitcher and not apart and not current
-			movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Center}
+		PanelSwitcher panelSwitcher = findSwitcher(panel.placeKey)
+		bool otherMustStayVisible = apart and isShown(other)
+		if otherSwitcher and (not panelSwitcher or otherMustStayVisible and panelSwitcher == otherSwitcher)
+			PanelSwitcher largestSwitcherApart = apart ? findLargestNonSidebarSwitcherExcept(otherSwitcher) : null
+			if largestSwitcherApart then movePlaceWithoutShowingPanel panel.placeKey, {node:largestSwitcherApart, position:Center}
+			else if otherMustStayVisible then movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Right, extent:widthOf(otherSwitcher) / 2}
+			else movePlaceWithoutShowingPanel panel.placeKey, {node:otherSwitcher, position:Center}
 		show panel
 
 	// The largest switcher of the last draw other than excluded whose shown panel isn't a sidebar's (Panel.tabTogglesVisibility), null if none
