@@ -43,6 +43,7 @@ Layout
 	void(PanelSwitcher switcher, bool left) drawToolbar = null	// Draws buttons in the header of a switcher: after its tabs (left) or at its right end
 	void(PanelSwitcher switcher) hideSwitcher = null	// Hides the switcher (Panel.tabTogglesVisibility), e.g. by hiding a sidebar. Without it, its panels get Panel.hidden
 	void(PanelSwitcher switcher, string tooltip) drawDismissButton = null	// Draws the cross of a switcher with the tooltip, which calls dismissShownPanel, e.g. like the buttons of drawToolbar. Without it, the layout draws closeIcon
+	void(HtmlEvent ev, PanelSwitcher switcher, Panel panel) showHeaderContextMenu = null	// The user right-clicked the header of a switcher: the tab of a panel, or elsewhere (panel is null)
 	string	closeIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"	// The cross of a switcher (dismissShownPanel), drawn in tabColor
 	Color	tabColor = #004979
 	Color	dividerColor = #00000018
@@ -338,6 +339,7 @@ Layout
 			row gap:8, alignItems:center, height:24, flexShrink:0, margin:{0 8 0 14}
 				onDragOver:dragOver ev, {node:switcher, position:Tab, beforeKey:""}
 				onDrop:dropDragged ev
+				onRightClick:if showHeaderContextMenu != null then showHeaderContextMenu(ev, switcher, null)
 				HTMLElement tabsElement = row class:"layoutTabs", gap:8, alignItems:center, alignSelf:stretch, minWidth:0, overflowX:auto, padding:{0 6 0 6}
 					onDragOver:dragOver ev, {node:switcher, position:Tab, beforeKey:findClosestTab(ev.currentTarget, ev.clientX + drag.toCenterX, drag.tabWidth)}
 					onDrop:dropDragged ev
@@ -355,6 +357,7 @@ Layout
 								else dismissShownPanel switcher
 							onDragStart:startDrag ev, p
 							onDragEnd:endDrag
+							onRightClick:if showHeaderContextMenu != null then showHeaderContextMenu(ev, switcher, p)
 					if target != null and (target.beforeKey == "" or tabs.none(.placeKey == target.beforeKey)) then drawTabPreview
 				scrollWithWheel tabsElement
 				if drawToolbar != null then drawToolbar switcher, true

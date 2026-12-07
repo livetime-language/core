@@ -885,6 +885,7 @@ global static class html
 		            void() onLoaded = null                // Called when a page finished loading (also after a reload)
 		            void(string error) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it)
 		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
+		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
 		WebView element = cast div tag:"webview", attributes, style, data, location
@@ -893,6 +894,7 @@ global static class html
 		element.onLoaded = onLoaded
 		element.onLoadFailed = onLoadFailed
 		element.onMessage = onMessage
+		element.onContextMenu = onContextMenu
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
 			element.url = initialUrl
@@ -921,6 +923,9 @@ global static class html
 			element.on "ipc-message"
 				if element.onMessage != null
 					element.onMessage(event.channel, event.args[0])
+			element.on "context-menu"
+				if element.onContextMenu != null
+					element.onContextMenu(event.params)
 		return element
 
 	global body: expand Attributes attributes = {} // The attributes of the element

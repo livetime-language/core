@@ -26,6 +26,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
 - A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
 - A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
+- A default argument that is a member of the called object (`edit: string command, Item[] items = selectedItems`) is read from the caller's `this`: `explorer.edit command` emits `explorer.edit(command, this.selectedItems)`, also in lambdas of the same class (`this` is the lambda). Default to `null` and replace it in the body.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
@@ -63,6 +64,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `object.fromYaml` uses YAML 1.2 (`yes` is a string) and returns plain objects unless a mapping is tagged with a class name.
 - An unlabeled argument goes to the first free parameter of its type, not the next one: `drawImage image, pos, layer:l, a` passes `a` as `scale`, not `alpha`. Label it.
 - `input.justJoinedPlayers` returns ids: add `input.players.find(.id == playerId)` to the app's player list, not a new `Player` (`touch.by` never equals a copy).
+- A `Color` in a string is `#rrggbbaa` (`"{#004979}"` is `"#004979ff"`): a CSS selector for an attribute value (`[stroke='#004979']`) needs the literal.
 
 - In Electron's renderer the global `WebView` is Electron's class of the webview element, which hides the library's `WebView`: its static functions must be `inline js`.
 Add new pitfalls to this list in lib/core/general.md.

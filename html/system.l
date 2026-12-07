@@ -270,6 +270,10 @@ global transient skipInit unit system
 		if(system.isElectron) require("electron").shell.openExternal(url)
 		else window.open(url, "_blank")
 		
+	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only
+	js void showItemInFolder: string path
+		require("electron").shell.showItemInFolder(path)
+
 	inline js void onBlur: void() do
 		window.onblur = do
 

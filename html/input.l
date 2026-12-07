@@ -303,6 +303,14 @@ unit html
 	js bool isAppleDevice
 		return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
+	// Whether a text field (input, textarea or contentEditable) has the focus
+	js bool isEditingText
+		const element = document.activeElement
+		return element?.tagName == "INPUT" || element?.tagName == "TEXTAREA" || !!element?.isContentEditable
+
+	// Whether the page has selected text (outside of inputs and textareas)
+	inline js bool hasSelectedText() !getSelection().isCollapsed
+
 	// Runs an editing command (undo, redo, cut, copy, paste, delete, duplicate, selectAll) on the text field that has the focus (input,
 	// textarea or contentEditable) and returns true. Without a selection, cut, copy, delete and duplicate act on the caret's line, like
 	// in code editors: cut and delete remove it with its line break, duplicate inserts a copy below it. Duplicate inserts a copy of the
