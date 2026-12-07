@@ -30,6 +30,7 @@ global transient skipInit unit system
 
 	// Environment
 	bool isDebug
+	bool isInitialized	// Whether the app's variables have their initial values (initAll): refresh draws only then, not on events (a resize) while start awaits the font
 	global bool isMobile
 	bool isElectron
 	bool isWebview	// An Electron page in a webview of another app (e.g. an app tested in an app's browser): the window and its menu belong to that app
@@ -39,15 +40,20 @@ global transient skipInit unit system
 	bool hasNativeTitleBar = true	// Whether the system draws the title bar. Without it (titleBarStyle "hidden" or "hiddenInset" of boot.js) the page draws it (html.titleBar)
 	bool isFullScreen
 	bool isMaximized
+	public inline js bool primaryPointerIsTouch() matchMedia("(pointer: coarse)").matches	// A finger on a touch screen, where focusing a text field brings up the onscreen keyboard
 	
 	// Location
 	public inline js string url	=> location.href
 	public inline js string host	=> location.host
 	public inline js string origin	=> location.origin
 	public inline js string locationHash	=> location.hash
+	public inline js string urlParameter(string name) (new URLSearchParams(location.search).get(name) ?? "")	// The value of a parameter of the page's url ("?email=…"), "" without it
 	public inline js string basePath	=> _basePath
 	public inline js string referrer	=> document.referrer
 	public inline js string protocolAndHost() (window.location?.host && !system.isDebug ? location.origin : "http://localhost")
+	// An editor runs the app: the page defined _sendToEditor before the app's code (the dev page of the LiveTime extension, the
+	// Application panel of an IDE), so system.start starts in debug
+	inline js bool hasEditor => typeof _sendToEditor == "function"
 	public inline js dynamic networkInformation() navigator.connection
 	public inline js void reload() location.reload(/*forceReload=*/true)
 
@@ -84,9 +90,10 @@ global transient skipInit unit system
 
 	inline js float startTime => _startTime
 			
+	// The app is edited and run by an IDE with isDebug, or if the page defines _sendToEditor (hasEditor)
 	async start: bool isDebug
 		try
-			this.isDebug = isDebug
+			this.isDebug = isDebug or hasEditor
 			// print Time.preciseTime - startTime
 			
 			this.referenceSizes = [
@@ -132,6 +139,7 @@ global transient skipInit unit system
 	js void initAll
 		if(window.reset_state != undefined) reset_state()
 		init()
+		this.isInitialized = true
 		
 	async replay
 		try
@@ -176,7 +184,7 @@ global transient skipInit unit system
 
 	onError: Error error
 		system.logError error
-		sendStringToEditor("exception|{(error?.stack).replaceAll("\n", "\\n")}||0")
+		sendStringToEditor("exception|{(error?.stack or "{error}").replaceAll("\n", "\\n")}||0")
 
 	internal inline js void sendToEditor: dynamic message
 		if(system.isDebug) _sendToEditor(message)
@@ -226,7 +234,19 @@ global transient skipInit unit system
 		
 	inline js void copyToClipboard: string text
 		navigator.clipboard.writeText(text)
-		
+
+	// The text of the clipboard. Browsers ask the user for permission (or to confirm each read)
+	js async string readClipboard
+		return await navigator.clipboard.readText()
+
+	// Runs an editing command of the browser where the focus is: undo, redo, cut, copy, paste, delete or selectAll. In Electron on the
+	// focused web contents (also a webview or the developer tools), like the roles of a native menu. Browsers can't paste this way
+	js void runEditingCommand: string command
+		if(!system.isElectron) return void document.execCommand(command)
+		const remote = require('@electron/remote')
+		const contents = remote.webContents.getFocusedWebContents() || remote.getCurrentWebContents()
+		contents[command]?.()
+
 	global inline js int delay: float time // The delay in milliseconds
 		                        void() do
 		setTimeout(do, time)
@@ -254,6 +274,10 @@ global transient skipInit unit system
 		if(system.isElectron) require("electron").shell.openExternal(url)
 		else window.open(url, "_blank")
 		
+	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only
+	js void showItemInFolder: string path
+		require("electron").shell.showItemInFolder(path)
+
 	inline js void onBlur: void() do
 		window.onblur = do
 

@@ -11,7 +11,8 @@ Avoid small, trivial functions. Avoid functions you only call once (unless there
 # Descriptive naming
 Prefer long, descriptive names over short ones that don't convey fully what they do.
 For function names, prefer verb phrases over nouns (e.g. "findNodeToReuse" instead of "reusableNode").
-
+# Ask to write migration or backward compatibility
+Only implement migrations or backward compatibility if the user asks you to. If a change requires it, ask the user if you should write and run a one-time script (e.g. to update setting files or the production database) or implment backward compatibility.
 # LiveTime Programming Language
 LiveTime uses indentation with tabs to indicate a block of code. Always use tabs for indentation (never spaces).
 
@@ -19,12 +20,13 @@ LiveTime uses indentation with tabs to indicate a block of code. Always use tabs
 Check your code with "livetime check", build with "livetime build".
 
 # LiveTime bugs
-Work around them until they are fixed:
-- `//` starts a comment even inside a regular expression of a `js` body (`livetime check` doesn't notice): write `[/]`.
-- A lambda with several statements assigned to a field as an indented block crashes the compiler, reported at an unrelated line: write the statements on one line, separated by `;`.
-- A lambda that returns a struct doesn't copy it: `Pos[] heads = selections.map(.head)` shares the objects, and assigning a struct field changes it in place (`s.head = x` is `s.head.assign(x)`). Copy with a loop (`heads.add s.head` clones).
-
-If you find a bug in the LiveTime compiler, add it to this list in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
+If you find a bug in the LiveTime compiler, add it to this section in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
+- `@` before a name in string, template and regex literals of `js` bodies is removed (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`.
+- A `for x in list` inside a loop over `i` declares its own index `i` before it evaluates `list`, so `list` can't use the outer `i` ("Cannot access 'i' before initialization"): name the outer loop variable otherwise.
+- A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
+- A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
+- A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
+- A default argument that is a member of the called object (`edit: string command, Item[] items = selectedItems`) is read from the caller's `this`: `explorer.edit command` emits `explorer.edit(command, this.selectedItems)`, also in lambdas of the same class (`this` is the lambda). Default to `null` and replace it in the body.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
@@ -41,21 +43,29 @@ If you find a bug in the LiveTime compiler, add it to this list in lib/core/gene
 - Functions that call themselves need a return type.
 - A parameter named like a CSS property (`icon`) is passed as that style in shorthand (`div icon`): use another name.
 - An argument whose last name equals a parameter's name is passed as that parameter (`textIn(selection.to, p)` passes `to`): use labels.
-- `row`, `column`, `span` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
+- `row`, `column`, `span`, `call` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
+- In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
 - Inside `onClick:`, `.` is the event: name the loop variables a handler needs.
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.
 - Stored lambdas are objects: `js` bodies call them with `.invoke(...)`.
+- Members without parameters that compute their value (`Run run => …`, `int count` with a body) are functions in `js` bodies: call them (`browser.run()`), a field is read as it is.
 - Function types have no async variant: to await a lambda, take a `stored void()` parameter and `await (dynamic)run()`.
 - A `void()` assigned to a field drops the Promise of an async lambda.
-- `@` in template literals of `js` bodies escapes identifiers: write `"\x40scope/package"`.
+- `new SomeClass()` in `js` bodies gets no field defaults (LiveTime passes them at its call sites): create LiveTime objects in LiveTime code.
 - `inline js` functions are inlined, not emitted: JavaScript can't call them.
+- A function that only `js` bodies call is not emitted: call it from LiveTime code too, or write its logic in the `js` body.
 - Inline members of event types must be `inline js` with `this.`.
+- An `interface` of a browser type (`DragEvent`) gets its methods on the browser's prototype, replacing them: declare them `inline js`. A class of that name hides the browser's.
 - `inline` functions substitute their argument expressions: assigning to a field of a parameter changes nothing.
 - `list.includes(x)` on objects throws if `x` is null.
 - A struct read from a list is a copy: change items in `for s in list` or assign the copy back.
 - A method redeclared in a subclass extends the base method (the base runs first); with `override` it replaces it.
 - `object.fromYaml` uses YAML 1.2 (`yes` is a string) and returns plain objects unless a mapping is tagged with a class name.
+- An unlabeled argument goes to the first free parameter of its type, not the next one: `drawImage image, pos, layer:l, a` passes `a` as `scale`, not `alpha`. Label it.
+- `input.justJoinedPlayers` returns ids: add `input.players.find(.id == playerId)` to the app's player list, not a new `Player` (`touch.by` never equals a copy).
+- A `Color` in a string is `#rrggbbaa` (`"{#004979}"` is `"#004979ff"`): a CSS selector for an attribute value (`[stroke='#004979']`) needs the literal.
 
+- In Electron's renderer the global `WebView` is Electron's class of the webview element, which hides the library's `WebView`: its static functions must be `inline js`.
 Add new pitfalls to this list in lib/core/general.md.

@@ -713,7 +713,6 @@ skipInit global unit input
 		if(system.isHeadless || system.isEmbedded) return
 		let pointerX = 0, pointerY = 0, clickWithAltKeyX = 0, clickWithAltKeyY = 0
 		window.onpointerdown = e => {
-			console.log("onpointerdown", e.pointerType, e.pointerId, e.button)
 			if(e.button == 0 && system.playMode <= 1 /*Stop,Pause*/) {
 				system.record();
 				if(input.ignoreFirstClick) return;
@@ -1567,7 +1566,7 @@ skipInit global unit input
 			if isSmoothPosition then touch.smoothPosition = referencePos
 		else
 			// Evaluate: Set isDown directly instead of in player.postprocessEvents #easier-to-reason-about #evaluate
-			touch = {id, player, Down, type, referencePos, referencePos, referencePos, isDown:true}
+			touch = {id, player, Down, type, referencePos, referencePos, referencePos, isDown:true, startFrame:input.rewindPlayhead}
 			player.touches.add touch			
 				
 		player.downTouches.ensure touch
@@ -1654,11 +1653,17 @@ skipInit global unit input
 
 		// Log
 		if player == input.localPlayer
+			// The code of a test that does the same (tests.click, tests.drag), the first player without naming it
 			let length = referencePos distanceTo touch.startPosition
+			int index = player.playerIndex
 			if length < 8
-				core.addOutput "code|click {touch.startPosition} user:{player.playerIndex}|{touch.startFrame}|{core.frame}"
+				string user = index > 0 ? ", user:{index}" : ""
+				core.addOutput "code|click {touch.startPosition}{user}|{touch.startFrame}|{core.frame}"
 			else
-				core.addOutput "code|drag {touch.startPosition} to {referencePos} user:{player.playerIndex}|{touch.startFrame}|{core.frame}"
+				// The drag of a test moves from the frame after its start to the frame before its end
+				int moves = (core.frame - touch.startFrame - 1) atLeast 0
+				string byPlayer = index > 0 ? " by input.players[{index}]" : ""
+				core.addOutput "code|drag {touch.startPosition} to {referencePos}{byPlayer}, duration:{moves} ticks|{touch.startFrame}|{core.frame}"
 
 		// --- Modern Input ---
 		int buttonIndex = Input.LeftMouseButton.index + (type <= RightMouseButton ? cast type : 0)
@@ -2182,14 +2187,21 @@ skipInit global unit input
 		              implicit nocolon Player[] by = null // Only consider touches or clicks by this player or list of players
 		              bool showClickableArea = false      // Highlight the clickable area for debugging
 		              bool markAsHandled = true           // Mark the touch as handled so it won't trigger more touch events
+		              HorizontalAlignment align = Center  // The horizontal alignment of the touch area
+		              VerticalAlignment valign = Middle   // The vertical alignment of the touch area
 		              void(Touch touch) do                // Do this for each touch or click
 		if not active then return
+		let sizeX = size.x
+		let sizeY = size.y || size.x
+		let x = align == Left ? pos.x : align  == Center ? pos.x-sizeX/2 : pos.x-sizeX
+		let y = valign == Top ? pos.y : valign == Middle ? pos.y-sizeY/2 : pos.y-sizeY
 		for getTargetedPlayers(by) as player
 			for internalUsers[player.id].upTouches as touch
-				if !touch.handled and pos.x <= touch.position.x < pos.x + size.x and pos.y <= touch.position.y < pos.y + size.y
+				if !touch.handled and x <= touch.position.x < x + sizeX and y <= touch.position.y < y + sizeY
 					do touch
 					if markAsHandled then touch.handled = true
 					Snapshot.autoSave
+		if showClickableArea then drawRectangle pos:{x+sizeX/2, y+sizeY/2}, size:{sizeX, sizeY}, color:#ff000080
 
 	// Do something when the player ends a touch or click within a given circle.
 	//

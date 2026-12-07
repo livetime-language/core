@@ -274,14 +274,17 @@ internal transient skipInit unit core
 			.startInputFrame frame+1
 		
 	// Start recording (from the beginning or the middle of an existing event stream)
-	// We remove all future inputs
+	// We remove all future inputs and their output: the editor gets the output of the new future from here
 	// This is called when the user clicks first clicks inside the app
 	record
 		frames = frameWithNewWatches = frame
 		for input.internalUsers if .
 			.inputs.writePos = .inputs.readPos
 			.startInputFrame frame
-		
+		if 0 <= outputIndex < output.length
+			output.removeRange outputIndex to output.length
+			if outputSentUpTo > outputIndex then outputSentUpTo = outputIndex
+
 	// Keep inputs, call init functions, create the local players, reset read positions and start app
 	// This is called on startup, after every code change and when going backwards in the timeline.
 	// It rebuilds the world from frame 0, players included: the replay re-adds them as their records parse
@@ -479,7 +482,8 @@ internal transient skipInit unit core
 		finally		
 			isPremiere = true
 			runningTest = false
-			system.sendToEditor({type:"finishedTest", id, testFunction, output, frame, frames, playMode:system.playMode})
+			// The frame it processed last, like sendOutputToEditor: the code of the test ends in it (the draw above processed it again)
+			system.sendToEditor({type:"finishedTest", id, testFunction, output, frame:frame-1, frames, playMode:system.playMode})
 			// system.sendToEditor({type:"finishedTest", id, testFunction, output, onScreen:graphics.getDescriptionOfItemsOnScreen, testRunMode})
 
 	bool runningTest
@@ -505,6 +509,11 @@ internal transient skipInit unit core
 		// interrruptAtOutputIndex is -1 when no interrupt is armed. outputIndex also starts at -1
 		// in connected sessions, so without the -1 check the first output (the first local click)
 		// would throw a spurious interrupt that silently aborts the step between parseInputs and tick
+		if outputIndex++ == interrruptAtOutputIndex and interrruptAtOutputIndex != -1
+			throw {"interrrupt"}
+
+	// An output that isn't added again while going to a frame (the expectations of a test): its index counts, and going to it stops there
+	skipOutput
 		if outputIndex++ == interrruptAtOutputIndex and interrruptAtOutputIndex != -1
 			throw {"interrrupt"}
 
@@ -2343,7 +2352,7 @@ tests
 		                      dynamic expected
 				              SourceCodeLocation location
 		if core.interrruptAtOutputIndex != -1 or core.targetFrame != -1
-			core.outputIndex++
+			core.skipOutput
 			return
 		string actualString, expectedString, result
 		try	actualString = json.stringify(actual)
@@ -2365,7 +2374,7 @@ tests
 	                         dynamic actual
 				             SourceCodeLocation location
 		if core.interrruptAtOutputIndex != -1 or core.targetFrame != -1
-			core.outputIndex++
+			core.skipOutput
 			return
 		string actualString
 		try	actualString = json.stringify(actual)

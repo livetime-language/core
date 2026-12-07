@@ -26,7 +26,25 @@ transient skipInit static class backend
 	void() onDataChange = null
 	dynamic headlessData	// Records the headless stub serves per collection, seeded by tests: backend.headlessData["cards"] = [...]
 	dynamic headlessFilters	// The filter of the last fetch per collection in headless mode (the stub ignores it, a test checks it): backend.headlessFilters["cards"]
-		
+	// The error while the server can't be reached, "" while it can: a request got no answer (no network, the server is down) or a proxy
+	// couldn't reach the server (502-504), the realtime connection broke or the device went offline. It is set when the server still can't
+	// be reached 2 seconds later, so brief interruptions (PocketBase closes idle realtime connections) show nothing. Then the server is asked
+	// every 2 seconds until it answers and the realtime connection is back (waitUntilConnected). onConnectionChange is called when it changes
+	// Example:
+	//     app
+	//         start
+	//             backend.onConnectionChange = refresh
+	//         draw
+	//             if backend.connectionError then div backend.connectionError, color:white, backgroundColor:red
+	string connectionError
+	void() onConnectionChange = null
+	private string lastConnectionError	// The error of the last failed request or broken connection, connectionError once it lasts
+	private dynamic connected	// Resolved while the connection works (waitUntilConnected)
+	private dynamic resolveConnected	// Resolves connected, null while the connection works
+	private bool watchesNetwork	// The offline event of the window is handled
+	// The realtime subscriptions of DatabaseTable.subscribe and subscribeById, null without any (subscribeTable)
+	private dynamic[] subscriptions
+
 	async js void connect: string url = ""
 		if(system.isHeadless) {
 			// In headless mode (node.js), we can't load the PocketBase library, so we use a stub
@@ -61,12 +79,160 @@ transient skipInit static class backend
 		// 	PocketBase = window.__pocketbaseModule.default
 		// }
 		
-		// Use the PocketBase client embedded in the main.js bundle
+		// Use the PocketBase client embedded in the main.js bundle. Without a url it is the server of the page. In debug that is the development
+		// server if it is a PocketBase server (the Application panel of an IDE serves the app from the server of its checkout), otherwise the one
+		// at localhost:8090 (the dev page of the LiveTime extension serves only the app)
 		if(url)	backend.url = url + "/"
-		else	backend.url = window.location && window.location.host && !system.isDebug ? location.origin : "http://localhost:8090"
+		else if(!system.isDebug)	backend.url = window.location?.host ? location.origin : "http://localhost:8090"
+		else {
+			let servesApi = false
+			try { servesApi = window.location?.host && (await (await fetch(location.origin + "/api/health")).json()).code == 200 } catch {}
+			backend.url = servesApi ? location.origin : "http://localhost:8090"
+		}
 		if(backend.pocketbase) backend.pocketbase.realtime.unsubscribe();
 		backend.pocketbase = backend.pocketbaseOrBatch = new PocketBase(backend.url);
+		backend.subscriptions = null
 		this.users = new DatabaseTable("users", []);
+		// All requests (also of collections, batches and the realtime client) go through send
+		const send = backend.pocketbase.send.bind(backend.pocketbase)
+		backend.pocketbase.send = async (path, options) => {
+			try {
+				return await send(path, options)
+			} catch(e) {
+				backend.reportIfConnectionError(e)
+				throw e
+			}
+		}
+		// The realtime client reconnects by itself. Its topics are empty when it was disconnected on purpose
+		backend.pocketbase.realtime.onDisconnect = topics => { if(topics.length) backend.reportConnectionError("The realtime connection was interrupted") }
+		if(!backend.watchesNetwork) {
+			backend.watchesNetwork = true
+			window.addEventListener("offline", () => backend.reportConnectionError("The network connection was lost"))
+		}
+
+	// Whether the error of a request means that the server can't be reached: the request got no answer (no network, the server is down)
+	// or a proxy in front of the server couldn't reach it
+	js bool isConnectionError: dynamic error
+		return error?.status === 0 && !error.isAbort || error?.status >= 502 && error?.status <= 504
+
+	// Returns once the server answers and the realtime connection is there (if there are subscriptions), at once unless a request failed for
+	// lack of a connection or the realtime connection broke
+	// Example: sign in again until the server can be reached
+	//     while not user
+	//         try
+	//             user = await backend.authWithPassword email, password
+	//         catch
+	//             if not backend.isConnectionError(error) then throw error
+	//             await backend.waitUntilConnected
+	async js void waitUntilConnected
+		await backend.connected
+
+	// Reports the error of a request if the server couldn't be reached (connectionError) and returns whether it did
+	private js bool reportIfConnectionError: dynamic error
+		if(!backend.isConnectionError(error)) return false
+		backend.reportConnectionError(error.status ? error.status + " " + (error.response?.message || {502:"Bad Gateway", 503:"Service Unavailable", 504:"Gateway Timeout"}[error.status]) : error.originalError?.message || error.message)
+		return true
+
+	private js void reportConnectionError: string detail
+		backend.lastConnectionError = "Can't reach " + new URL(backend.url).host + ": " + detail + (navigator.onLine === false ? " (the device is offline)" : "")
+		if(backend.resolveConnected) return
+		backend.connected = new Promise(resolve => backend.resolveConnected = resolve)
+		setTimeout(() => backend.checkConnection(), 2000)
+
+	// The realtime client reconnects by itself, but not when its first connection failed: connect starts it then (and does nothing while it
+	// reconnects)
+	private async js void checkConnection
+		const realtime = backend.pocketbase.realtime
+		try {
+			await backend.pocketbase.send("/api/health", {requestKey:null})
+			if(realtime.hasSubscriptionListeners() && !realtime.isConnected) await realtime.connect()
+			if(!realtime.hasSubscriptionListeners() || realtime.isConnected) {
+				backend.resolveConnected()
+				backend.resolveConnected = null
+				backend.setConnectionError("")
+				return
+			}
+		} catch(e) {}
+		backend.setConnectionError(backend.lastConnectionError)
+		setTimeout(() => backend.checkConnection(), 2000)
+
+	private js void setConnectionError: string error
+		if((backend.connectionError || "") == error) return	// The fields of backend have no defaults (skipInit)
+		backend.connectionError = error
+		backend.onConnectionChange?.invoke()
+
+	// Subscribes to the realtime events of the topic of the collection and fetches the items with load, then again after each reconnect: the
+	// server forgets the client while its realtime connection is interrupted, so the events of meanwhile are lost. This also happens when the
+	// server closes the connection: PocketBase does after 5 minutes without messages and after 30 minutes, unless the server sends pings and
+	// raises the limit (OnRealtimeConnectRequest, MaxTimeout). The events (apply) that arrive while the items are
+	// fetched follow them (merge), so a fetch neither overwrites nor misses them. While the server can't be reached, the fetch waits for it
+	private js async void subscribeTable: dynamic table
+		                                   string topic
+		                                   dynamic options
+		                                   dynamic load
+		                                   dynamic merge
+		                                   dynamic apply
+		const subscription = {table, topic: table.name + "/" + topic, load, merge, apply, fetches: 0, pendingEvents: []}
+		try {
+			// Resolves once the server sends the events, so the first fetch misses none
+			subscription.unsubscribe = await backend.pocketbase.collection(table.name).subscribe(topic, e => subscription.pendingEvents ? subscription.pendingEvents.push(e) : apply(e), options)
+		} catch(e) {
+			if(!backend.reportIfConnectionError(e)) throw e
+		}
+		await backend.connected
+		if(!backend.subscriptions) {
+			backend.subscriptions = []
+			// Added while the realtime connection is there, so only reconnects call it
+			backend.pocketbase.realtime.subscribe("PB_CONNECT", () => {
+				for(const subscription of backend.subscriptions ?? []) backend.fetchSubscription(subscription).catch(e => console.error(e))
+			}).catch(e => backend.reportIfConnectionError(e) || console.error(e))
+		}
+		// Subscribing the table to the topic again replaces the subscription
+		const previous = backend.subscriptions.find(s => s.table == table && s.topic == subscription.topic)
+		if(previous) previous.unsubscribe?.()
+		backend.subscriptions = backend.subscriptions.filter(s => s != previous).concat(subscription)
+		await backend.fetchSubscription(subscription)
+
+	// The fetch that started last applies its items and then the events that arrived since the first unfinished one started. A fetch that
+	// failed for lack of a connection is tried again when the server answers, unless the items were fetched again meanwhile (after a reconnect).
+	// subscription.running is the Promise of the fetch while it runs (fetchAndAdd waits for it)
+	private js async void fetchSubscription: dynamic subscription
+		const running = subscription.running = (async () => {
+			for(;;) {
+				const fetch = ++subscription.fetches
+				subscription.pendingEvents ??= []
+				try {
+					const result = await subscription.load()
+					if(fetch == subscription.fetches) subscription.merge(result)
+					return
+				} catch(e) {
+					if(!backend.isConnectionError(e)) throw e
+				} finally {
+					if(fetch == subscription.fetches) {
+						const events = subscription.pendingEvents
+						subscription.pendingEvents = null
+						for(const e of events) subscription.apply(e)
+					}
+				}
+				await backend.connected
+				if(fetch != subscription.fetches || !backend.subscriptions?.includes(subscription)) return
+			}
+		})()
+		try {
+			await running
+		} finally {
+			if(subscription.running == running) subscription.running = null
+		}
+
+	// Like the realtime client, unsubscribing removes the subscriptions of the topic of all tables. The last one ends the realtime connection
+	private js async void unsubscribeTable: string collectionName
+		                                     string topic
+		backend.subscriptions = backend.subscriptions?.filter(s => s.topic != collectionName + "/" + topic)
+		await backend.pocketbase.collection(collectionName).unsubscribe(topic)
+		if(backend.subscriptions?.length === 0) {
+			backend.subscriptions = null
+			await backend.pocketbase.realtime.unsubscribe("PB_CONNECT")
+		}
 
 	// Creates a stub of the PocketBase client for headless mode (node.js). Fetches serve the records a test
 	// seeded via backend.headlessData["cards"] = [...] (unfiltered and unsorted - filter, sort and fields are
@@ -107,7 +273,7 @@ transient skipInit static class backend
 			createBatch: () => ({collection, requests: [], send: none}),
 			send: none,
 			autoCancellation: () => {},
-			realtime: {unsubscribe: () => {}},
+			realtime: {subscribe: none, unsubscribe: () => {}},
 			// A signed in session; clear signs out like the real store
 			authStore: {token:"headless", record:null, isValid:true, clear() { this.token = ""; this.record = null }, onChange: () => {}},
 		}
@@ -277,14 +443,16 @@ DatabaseTable<T>
 	private dynamic unfinishedUpdatesById = {}
 
 	// Sends an update of an item after the earlier updates of this item are done (at once in a batch, which must get it
-	// before it is sent) and returns the record of the server (null in a batch)
+	// before it is sent) and returns the record of the server (null in a batch). With create, the update creates the item
+	// with this id: its updates wait for it
 	private js async dynamic sendAfterEarlierUpdates: string id
 		                                             dynamic update
+		                                             bool create = false
 		const collection = backend.pocketbaseOrBatch.collection(this.name);
-		if (backend.pocketbaseOrBatch != backend.pocketbase) return collection.update(id, update);
+		if (backend.pocketbaseOrBatch != backend.pocketbase) return create ? collection.create(update) : collection.update(id, update);
 		const unfinishedUpdates = this.unfinishedUpdatesById[id] ??= [];
 		const previousRequest = unfinishedUpdates.at(-1)?.request;
-		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return collection.update(id, update, {requestKey:null}); })()};
+		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return create ? collection.create(update, {requestKey:null}) : collection.update(id, update, {requestKey:null}); })()};
 		unfinishedUpdates.push(thisUpdate);
 		try {
 			return await thisUpdate.request;
@@ -325,7 +493,7 @@ DatabaseTable<T>
 		dynamic dynamicItem = item
 		if backend.pocketbaseOrBatch == backend.pocketbase
 			// The item gets the values the server set (id, created, updated and those of hooks), like with the realtime event of the creation (subscribe)
-			dynamic newRecord = await backend.pocketbaseOrBatch.collection(this.name).create(item, {requestKey:null})
+			dynamic newRecord = dynamicItem.id ? await sendAfterEarlierUpdates(dynamicItem.id, item, create:true) : await backend.pocketbaseOrBatch.collection(this.name).create(item, {requestKey:null})
 			forDynamic newRecord
 				dynamicItem[key] = .
 		else
@@ -335,6 +503,12 @@ DatabaseTable<T>
 		dynamic[] dynamicList = items
 		if dynamicList.none.id == dynamicItem.id
 			items.add item
+
+	// Add an item with a given id to the server database table (don't add it to the local items). Its updates (updateOnServer) wait
+	// until it is added
+	async void addOnServer: T item
+		dynamic dynamicItem = item
+		await sendAfterEarlierUpdates dynamicItem.id, item, create:true
 
 	// Adds an item with a given id (backend.idOf) unless the database has an item with this id, and returns the local item with
 	// this id. That is the item of the database if it exists already, e.g. because another client added it at the same time: the
@@ -572,6 +746,8 @@ DatabaseTable<T>
 
 	// ------------------------------------------------------- Subscribe -------------------------------------------------------
 		
+	// Fetches the items and keeps them up to date with realtime events, also after reconnects. An update event of an item that isn't
+	// there adds it: the user may see it now (the list rule) or it matches the filter now
 	async js T[] subscribe: string filter = null
 		                     string sort = null
 					         string fields = null
@@ -579,62 +755,139 @@ DatabaseTable<T>
 		                     int perPage = 10000
 					         bool skipTotal = true
 							 void() onChange = null
-		backend.pocketbase.collection(this.name).subscribe("*", e => {
-			console.log("subscribe", e.action, e.record);
-			if(e.action == "create") {
-				// add already inserted the item if the server answered before this event. It gets the values the server set (hooks)
-				let item = this.items.find(i => i.id == e.record.id);
-				if(item) this.assignEventRecord(item, e.record);
-				else this.items.push(e.record);
-			} else if(e.action == "update") {
-				let item = this.items.find(i => i.id == e.record.id);
-				if(item) this.assignEventRecord(item, e.record);
-			} else if(e.action == "delete") {
-				this.items.removeWhere(i => i.id == e.record.id);
-			}
-			onChange?.();
-			backend.onDataChange?.invoke();
-		}, {@filter:filter, @fields:fields, @expand:expand})
-		// The server returns at most 1000 items per page. If more are asked for, the following pages are read while they are full
+							 string() fetchFilter = null	// Narrows the fetches, not the realtime events, read for each fetch: e.g. a filter by indexed fields the list rule implies
+							 string[]() fetchFilters = null	// Like fetchFilter, a fetch of its own for each (at once), whose items together are the fetched ones: a filter can't be longer than 3500 characters
+							 dynamic fetchQuery = null	// Query parameters of the fetches, not of the realtime events: e.g. for a hook of the server that leaves out large fields
 		if(sort) sort += ",id" // Equal values in the same order on every page (see fetchMore)
-		const collection = backend.pocketbase.collection(this.name), options = {filter, sort, expand, skipTotal, fields}, pageSize = Math.min(perPage, 1000)
-		const items = (await collection.getList(1, pageSize, options)).items
-		if(pageSize < perPage) {
-			for(let page = 2, last = items; last.length == pageSize && items.length < perPage; page++) {
-				last = (await collection.getList(page, pageSize, options)).items
-				for(const item of last) items.push(item)
-			}
-			if(items.length > perPage) items.length = perPage
-		}
-		this.items = items
-		this.rememberNextPage(items, perPage, {filter, sort, expand, fields})
-		if(this.items.length > 0) {
-			onChange?.();
-			backend.onDataChange?.invoke();
-		}
+		const collection = backend.pocketbase.collection(this.name), realtimeOptions = {filter, sort: sort || "id", expand, skipTotal, fields}, fetchOptions = fetchQuery ? {...realtimeOptions, query: fetchQuery} : realtimeOptions
+		const notify = () => { onChange?.(); backend.onDataChange?.invoke() }
+		let fetchedBefore = false
+		let options = fetchOptions
+		await backend.subscribeTable(this, "*", {@filter:filter, @fields:fields, @expand:expand},
+			async () => {
+				const narrowings = fetchFilters ? fetchFilters() : [fetchFilter?.()]
+				// After a reconnect, as many pages as the items fill (fetchMore adds pages)
+				const count = fetchedBefore ? Math.max(perPage, Math.ceil(this.items.length / perPage) * perPage) : perPage, pageSize = Math.min(count, 1000)
+				const fetchPages = async narrowing => {
+					const options = narrowing ? {...fetchOptions, filter: filter ? `(${filter}) && (${narrowing})` : narrowing} : fetchOptions
+					// The server returns at most 1000 items per page. If more are asked for, the following pages are read while they are full. Without
+					// the caller's sort, a page continues after the last id, so items that change or are added meanwhile are read neither twice nor not at all
+					const records = (await collection.getList(1, pageSize, options)).items
+					for(let page = 2, last = records; last.length == pageSize && records.length < count; page++) {
+						const afterLast = backend.pocketbase.filter("id > {:id}", {id: last[last.length - 1].id})
+						last = (await collection.getList(sort ? page : 1, pageSize, sort ? options : {...options, filter: options.filter ? `(${options.filter}) && ${afterLast}` : afterLast})).items
+						records.push(...last)
+					}
+					if(records.length > count) records.length = count
+					return {records, options}
+				}
+				const fetched = await Promise.all(narrowings.map(fetchPages))
+				// Several fetches have no common order to page on (fetchMore). An item that several of them found is added once
+				if(fetched.length == 1) {
+					options = fetched[0].options
+					return {records: fetched[0].records, count}
+				}
+				options = null
+				const ids = new Set()
+				return {records: fetched.flatMap(f => f.records).filter(record => !ids.has(record.id) && ids.add(record.id)), count}
+			},
+			({records, count}) => {
+				// Items that are still there keep their objects (the app refers to them) and the local values of unfinished updates
+				const itemsById = new Map(this.items.map(item => [item.id, item])), hadItems = this.items.length > 0
+				this.items = records.map(record => {
+					const item = itemsById.get(record.id)
+					if(item) this.assignEventRecord(item, record)
+					return item || record
+				})
+				if(options) this.rememberNextPage(this.items, count, {filter:options.filter, sort, expand, fields})
+				else this.hasMore = false
+				if(this.nextPage) this.nextPage.perPage = Math.min(perPage, 1000)
+				fetchedBefore = true
+				if(hadItems || this.items.length) notify()
+			},
+			e => {
+				console.log("subscribe", e.action, e.record)
+				const item = this.items.find(i => i.id == e.record.id)
+				// add already inserted the item if the server answered before this event. It gets the values the server set (hooks)
+				if(e.action == "delete") this.items.removeWhere(i => i.id == e.record.id)
+				else if(item) this.assignEventRecord(item, e.record)
+				else this.items.push(e.record)
+				notify()
+			})
 		return this.items
+
+	// Fetches the items of the filter (all pages, or the first perPage in the order of sort) and adds those that aren't there, e.g. those a
+	// subscription's fetchFilter left out that the user may see now. The items that are there keep their objects, which realtime events
+	// keep up to date. Returns the fetched records, null if a fetch of the subscription started meanwhile (it replaces the items)
+	importance:3
+	async js T[] fetchAndAdd: string filter
+		                       string sort = null
+		                       int perPage = 0	// At most this many items, 0 for all
+		                       string expand = null
+		                       dynamic query = null	// Further query parameters, e.g. for a hook of the server
+		// The realtime events of subscribe wait until the records are added (also those of other fetchAndAdd at the same time), like during its
+		// own fetches, so a record deleted meanwhile isn't added again. A fetch of subscribe replaces the items: one that runs is waited for, one
+		// that starts meanwhile (after a reconnect) makes this return null
+		const subscription = backend.subscriptions?.find(s => s.table == this && s.topic == this.name + "/*")
+		while(subscription?.running) await subscription.running.catch(() => {})
+		const fetches = subscription?.fetches
+		if(subscription) {
+			subscription.holders = (subscription.holders ?? 0) + 1
+			subscription.pendingEvents ??= []
+		}
+		try {
+			const collection = backend.pocketbase.collection(this.name), options = {filter, sort: sort ? sort + ",id" : undefined, expand, query, requestKey:null}
+			const records = perPage && perPage <= 1000 ? (await collection.getList(1, perPage, {...options, skipTotal:true})).items : await collection.getFullList({...options, batch:1000})
+			if(perPage && records.length > perPage) records.length = perPage
+			if(subscription?.fetches !== fetches) return null
+			const ids = new Set(this.items.map(item => item.id))
+			for(const record of records) if(!ids.has(record.id)) this.items.push(record)
+			return records
+		} finally {
+			if(subscription && --subscription.holders == 0 && subscription.fetches === fetches) {
+				const events = subscription.pendingEvents
+				subscription.pendingEvents = null
+				for(const e of events) subscription.apply(e)
+			}
+			backend.onDataChange?.invoke()
+		}
 
 	async js T subscribeById: string id
 		                      string fields = null
 		                      string expand = null
 							  void() onChange = null
 		                      void() onDelete = null
-		backend.pocketbase.collection(this.name).subscribe(id, e => {
-			console.log("subscribeById", e.action, e.record);
-			if(e.action == "delete") {
-				onDelete?.();
-			} else {
-				this.assignEventRecord(model, e.record);
-				onChange?.();
-			}
-			backend.onDataChange?.invoke();
-		}, {@fields:fields, @expand:expand})
-		var model = await backend.pocketbase.collection(this.name).getOne(id, {@fields:fields, @expand:expand})
-		return model;
+		const options = {@fields:fields, @expand:expand}
+		let model = null
+		await backend.subscribeTable(this, id, options,
+			// After a reconnect, a deleted item is null
+			() => backend.pocketbase.collection(this.name).getOne(id, options).catch(e => { if(model && e?.status == 404) return null; throw e }),
+			record => {
+				if(!model) return model = record
+				if(record) {
+					this.assignEventRecord(model, record)
+					onChange?.()
+				} else {
+					onDelete?.()
+				}
+				backend.onDataChange?.invoke()
+			},
+			e => {
+				console.log("subscribeById", e.action, e.record)
+				if(!model) return
+				if(e.action == "delete") {
+					onDelete?.()
+				} else {
+					this.assignEventRecord(model, e.record)
+					onChange?.()
+				}
+				backend.onDataChange?.invoke()
+			})
+		return model
 
 	importance:3
-	inline js async void unsubscribe: string topic = "*"
-		backend.pocketbase.collection(this.name).unsubscribe(topic)
+	async js void unsubscribe: string topic = "*"
+		await backend.unsubscribeTable(this.name, topic)
 		
 	// ------------------------------------------------------- Files -------------------------------------------------------
 		

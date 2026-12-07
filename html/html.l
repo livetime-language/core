@@ -67,15 +67,6 @@ dynamic HTMLElement
 	inline js void insertBefore(HTMLElement newNode, HTMLElement referenceNode) this.insertBefore(newNode, referenceNode) // Appends newNode if referenceNode is null
 	// Moves a node of the document without taking its focus or reloading its iframes (moveBefore, where the browser has it), inserts other nodes
 	inline js void moveOrInsertBefore(HTMLElement node, HTMLElement referenceNode) (this.moveBefore && node.isConnected && this.isConnected ? this.moveBefore(node, referenceNode) : this.insertBefore(node, referenceNode))
-	// Moves this node and its next siblings up to node (a later sibling) behind node, in their order. Unlike moving node before them, this keeps
-	// the caret of a text in node that is being edited (moveBefore keeps the focus, not the selection)
-	js void moveNodesBehind: HTMLElement node
-		const parent = this.parentNode, reference = node.nextSibling
-		for(let n = this; n && n != node;) {
-			const next = n.nextSibling
-			parent.moveBefore ? parent.moveBefore(n, reference) : parent.insertBefore(n, reference)
-			n = next
-		}
 	inline js void setSelectionRange(int from, int to) this.setSelectionRange(from, to)
 	inline js void select() this.select()
 	inline js void selectContents() getSelection().selectAllChildren(this)
@@ -115,6 +106,12 @@ dynamic HTMLElement
 
 	native void(FocusEvent ev) onblur
 	native void(FocusEvent ev) onfocus
+
+	native void(DragEvent ev) ondragstart
+	native void(DragEvent ev) ondragover
+	native void(DragEvent ev) ondragleave
+	native void(DragEvent ev) ondrop
+	native void(DragEvent ev) ondragend
 	
 	inline js void set(string name, string value) this.setAttribute(name, value)
 	inline js void get(string name) this.getAttribute(name)
@@ -229,6 +226,14 @@ importance:5 dynamic Attributes
 	native void(FocusEvent ev) onFocus = null	// Execute this code when the element gains focus
 	native void(HtmlEvent ev) onVisible = null	// Execute this code when the element comes within one screen of the visible area of its scroll container, e.g. to fetch more items (DatabaseTable.fetchMore). Async code is awaited, followed by a refresh and executed again while the element stays within reach (see callOnVisible)
 
+	// The browser's drag and drop, which also takes and gives files of the system (a list that the user reorders: forDraggable)
+	bool draggable	// The user can drag the element (onDragStart tells what is dragged)
+	native void(DragEvent ev) onDragStart = null	// The user started to drag the element: set what is dragged (ev.dataTransfer)
+	native void(DragEvent ev) onDragOver = null	// Something is dragged over the element, repeatedly while it is: ev.preventDefault lets it be dropped there
+	native void(DragEvent ev) onDragLeave = null	// What is dragged left the element or one of its children (ev.relatedTarget is where it went)
+	native void(DragEvent ev) onDrop = null	// Something was dropped on the element (onDragOver allowed it)
+	native void(DragEvent ev) onDragEnd = null	// The drag of the element ended, dropped or cancelled
+
 	int tabIndex = 0
 
 enum lowercase string PointerType: Mouse, Pen, Touch
@@ -259,6 +264,8 @@ HtmlEvent
 	bool altKey               // Is the alt key down?
 	bool ctrlKey              // Is the control key down?
 	bool metaKey              // Is the meta key ("Command" on Mac, "Windows" on Windows) down?
+	int clientX               // The X coordinate of the pointer relative to the viewport (pointer and mouse events)
+	int clientY               // The Y coordinate of the pointer relative to the viewport
 
 	// Is CmdOrCtrl down (Cmd on Apple devices, Ctrl everywhere else)?
 	inline js bool isCmdOrCtrl() (html.isAppleDevice() ? this.metaKey : this.ctrlKey)
@@ -269,8 +276,25 @@ HtmlEvent
 	inline Vector2 relativeTouchPosition() html.getRelativeMousePosition(this, this.currentTarget)
 	inline js Vector2 touchPosition() new Vector2(this.clientX/system.scale, this.clientY/system.scale)
 
+// The browser's DragEvent (an interface: a class would hide the browser's)
+interface DragEvent
+	HTMLElement target
+	HTMLElement currentTarget
+	HTMLElement relatedTarget	// onDragLeave: the element the pointer went to
+	dynamic dataTransfer	// What is dragged (DataTransfer: setData, getData, types, files, dropEffect, effectAllowed)
+	int clientX	// The position of the pointer relative to the viewport
+	int clientY
+	bool shiftKey
+	bool altKey
+	bool ctrlKey
+	bool metaKey
+	// Inline: methods declared in an interface would replace the browser's
+	inline js void stopPropagation() this.stopPropagation()
+	inline js void preventDefault() this.preventDefault()
+
 HtmlKeyboardEvent
 	KeyCode keyCode               // A system and implementation dependent numerical code identifying the unmodified pressed key
+	string key                    // The character the key types with the modifiers (e.g. "+"), or the name of the key (e.g. "Enter")
 	bool isComposing              // Is the key part of a composition by an input method editor (IME)?
 	bool shiftKey
 	bool ctrlKey
@@ -293,10 +317,19 @@ skipInit class Font
 	string src
 	
 HTMLElement WebView
+	// The url of the page as its last navigation reported it (set before onUrlChanged), or the url it was last told to load. Compare
+	// with it, not with src, before loading a url: src follows a navigation only after did-navigate-in-page, and setting src loads the
+	// page again, so a page that redirects (e.g. #/login to #/collections) would be sent back and forth
 	string url
 	
 	native void(string url) onWillNavigate
 	native void(string url) onUrlChanged
+	native void() onLoaded
+	native void(string error) onLoadFailed
+	native void(string channel, dynamic message) onMessage
+	native void(dynamic params) onContextMenu
+	native void() onNewPage
+	native void(int level, string message, int line, string source) onConsoleMessage
 	bool hasHandlers
 	
 	inline js void downloadURL(string url) this.downloadURL(url)
@@ -307,9 +340,14 @@ HTMLElement WebView
 	// it does for a tenth of their age if the server sends no Cache-Control header
 	inline js void reloadIgnoringCache() this.reloadIgnoringCache()
 	inline js void openDevTools() this.openDevTools()
+	// 1 is 100%. Chromium keeps the zoom of each host of a session
+	inline js float getZoomFactor() this.getZoomFactor()
+	inline js void setZoomFactor(float factor) this.setZoomFactor(factor)
 	// The session of the partition loads without the HTTP cache. Only before the first webview of the partition is created: a session
 	// keeps the options it was created with
 	static inline js void disableCache(string partition) require("\x40electron/remote").session.fromPartition(partition, {cache:false})
+	// Deletes everything the pages of the partition stored: cookies, storage, caches
+	static inline js async void clearStorage(string partition) (session => Promise.all([session.clearStorageData(), session.clearCache()]))(require("\x40electron/remote").session.fromPartition(partition))
 
 struct float
 	inline Dimension toDimension
@@ -436,14 +474,19 @@ global priority low skipInit static class html
 	private bool refreshInProgress = false
 	private int refreshCount
 	private float lastRefresh // When the last refresh ended (Time.preciseTime)
-	private int refreshTimer  // The delay of the refresh that refreshSoon is waiting for, 0 if it isn't waiting
+	private int refreshTimer  // The delay of the refresh that refreshSoon waits for, 0 if it doesn't wait
 
-	// Call refresh to re-render the html after you changed any data.
+	// Call refresh to re-render the html after you changed any data. It re-renders at once: in code that runs during other work (an
+	// event handler in the middle of an edit, a draw), call refreshSoon.
 	global void refresh
+		if not system.isInitialized then return
 		if refreshInProgress 
 			// This might hapapen because removing a node in div triggers its onBlur, which calls refresh
 			print "Skipping refresh because another refresh is already in progress"
 			return
+		// It shows what refreshSoon was called for until now; a call during it re-renders again
+		clearDelay refreshTimer
+		refreshTimer = 0
 		try
 			refreshInProgress = true
 			refreshCount++
@@ -455,6 +498,7 @@ global priority low skipInit static class html
 			currentOverlay = documentBody.nextSibling
 			insideWindowMover = false
 			dropZones.clear
+			dropAreas.clear
 			app.draw
 			applyStyleRules
 			while currentNode
@@ -476,21 +520,18 @@ global priority low skipInit static class html
 		finally
 			refreshInProgress = false
 			lastRefresh = Time.preciseTime
-			clearDelay refreshTimer
-			refreshTimer = 0
 		
 	// Call refreshSoon instead of refresh for changes that can arrive in bursts, like realtime updates of a database or the progress
-	// of a download. It re-renders the html at once, unless it was rendered less than the given interval ago: then it re-renders
-	// once when the interval is over, however often it is called until then.
+	// of a download, and in code that runs during other work (an event handler in the middle of an edit, a draw). It never re-renders
+	// right away: it re-renders once after the code that runs now, and at least the given interval after the last re-render, however
+	// often it is called until then.
 	// Example:
 	//     app
 	//         start
 	//             backend.onDataChange = refreshSoon
 	global void refreshSoon: float interval = 50 // The time in milliseconds the page rests between two re-renders
 		if refreshTimer then return
-		float wait = lastRefresh + interval - Time.preciseTime
-		if wait <= 0 then refresh
-		else              refreshTimer = delay wait, refresh
+		refreshTimer = delay (lastRefresh + interval - Time.preciseTime) atLeast 0, refresh
 
 	// Executes onVisible (see Attributes) when the element comes within one screen of the visible area of its scroll
 	// container (the nearest ancestor with overflow auto or scroll, else the page)
@@ -523,6 +564,44 @@ global priority low skipInit static class html
 		if(keepsContentBelow) scroller.scrollTop = scroller.scrollHeight - distanceFromBottom
 		observer.unobserve(element)
 		if(element.isConnected) observer.observe(element)
+
+	// Wheel events over a floating element (a popup that follows what it points at, which can move under a resting pointer) scroll what
+	// is below it, as if it weren't there, while it stays clickable. Zooming (Ctrl+wheel, pinches) stays with it. An Electron webview
+	// gets them as input. Other elements get a copy (handlers like those of a canvas scroll): if no handler prevented its default, the
+	// first element there that scrolls that way scrolls, like the browser would (copies don't scroll)
+	js void passWheelEventsThrough: HTMLElement overlay
+		overlay.onwheel = event => {
+			if(event.ctrlKey) return
+			event.preventDefault()
+			event.stopPropagation()
+			// The first element painted below its elements (a popup above it passes the event on to it), the top one if it isn't there: a
+			// scroll gesture sends all its events where it began, also after it moved away
+			const elementsAtPointer = document.elementsFromPoint(event.clientX, event.clientY)
+			const elementBelow = elementsAtPointer[elementsAtPointer.findLastIndex(element => overlay.contains(element)) + 1]
+			if(!elementBelow) return
+			// Shift turns a vertical wheel sideways (macOS does that itself)
+			const turnsSideways = event.shiftKey && !event.deltaX, deltaX = turnsSideways ? event.deltaY : event.deltaX, deltaY = turnsSideways ? 0 : event.deltaY
+			if(elementBelow.tagName == "WEBVIEW") {
+				const {left, top} = elementBelow.getBoundingClientRect()
+				// It throws until its page is ready
+				try { elementBelow.sendInputEvent({type:"mouseWheel", x:Math.round(event.clientX - left), y:Math.round(event.clientY - top), deltaX:-deltaX, deltaY:-deltaY, hasPreciseScrollingDeltas:true, canScroll:true}) } catch {}
+				return
+			}
+			if(!elementBelow.dispatchEvent(new WheelEvent("wheel", event))) return
+			for(let element = elementBelow; element; element = element.parentElement) {
+				// The page scrolls also with overflow visible, with the overflow of body if html's is visible
+				const isPage = element == document.scrollingElement, scrollableOverflow = isPage ? /visible|auto|scroll/ : /auto|scroll/
+				let style = getComputedStyle(element)
+				if(isPage && style.overflow == "visible") style = getComputedStyle(document.body)
+				const left = scrollableOverflow.test(style.overflowX) ? deltaX * [1, 16, element.clientWidth][event.deltaMode] : 0
+				const top = scrollableOverflow.test(style.overflowY) ? deltaY * [1, 16, element.clientHeight][event.deltaMode] : 0
+				if(!left && !top) continue
+				// Scrolled if its position changed: it may be at its end (also right-to-left, where scrollLeft is negative)
+				const {scrollLeft, scrollTop} = element
+				element.scrollBy({left, top, behavior:"instant"})
+				if(element.scrollLeft != scrollLeft || element.scrollTop != scrollTop) return
+			}
+		}
 		
 	inline js Vector2 scrollPosition() new Vector2(window.pageXOffset, window.pageYOffset/system.scale)
 	inline js void scrollToTop() window.scrollTo(0,0)
@@ -747,6 +826,16 @@ global priority low skipInit static class html
 	js Vector2 getCenter: HTMLElement element
 		let rect = element.getBoundingClientRect()
 		return new Vector2((rect.left + rect.width/2)/system.scale, (rect.top + rect.height/2)/system.scale)
+
+	// Moves firstNode and its next siblings up to node (a later sibling) behind node, in their order. Unlike moving node before them, this
+	// keeps the caret of a text in node that is being edited (moveBefore keeps the focus, not the selection)
+	js void moveNodesBehind: HTMLElement firstNode, HTMLElement node
+		const parent = firstNode.parentNode, reference = node.nextSibling
+		for(let n = firstNode; n && n != node;) {
+			const next = n.nextSibling
+			parent.moveBefore ? parent.moveBefore(n, reference) : parent.insertBefore(n, reference)
+			n = next
+		}
 
 	js void setCursorPosition: HTMLElement element, int pos
 		const range = document.createRange();

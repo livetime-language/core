@@ -121,6 +121,13 @@ static skipInit class Time
 		Time.timerStart = now
 
 	static inline js float preciseTime => performance.now()
+
+	// How long a time span of milliseconds is, in its two largest units (45s, 12min 31s, 1h 35min). The smaller unit stays when
+	// it is 0 (12min 0s), so a running time doesn't change its form.
+	static string formatDuration: float duration
+		if duration < 60000 then return "{duration.totalSeconds}s"
+		if duration < 3600000 then return "{duration.timeMinutes}min {duration.timeSeconds}s"
+		return "{duration.timeHours}h {duration.timeMinutes}min"
 	
 struct float	
 	inline js int timeMilliseconds => Math.floor((this %    1000)          ) 

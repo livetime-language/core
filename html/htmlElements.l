@@ -44,7 +44,7 @@ global static class html
 			else if element.parentNode == parentNode and element.contains(html.activeElement)
 				// The element follows the current position (the nodes before it were drawn already): the nodes in between move behind it,
 				// so a text in it that is being edited keeps its caret
-				currentNode.moveNodesBehind element
+				moveNodesBehind currentNode, element
 				nextNode = currentNode
 			else
 				nextNode = currentNode
@@ -91,14 +91,21 @@ global static class html
 			if attributes.onKeyUp != null then	element.onkeyup = attributes.onKeyUp
 			if attributes.onVisible != null then	html.observeVisibility element, attributes.onVisible
 
+			if attributes.draggable then	element.set("draggable", "true")
+			if attributes.onDragStart != null then	element.ondragstart = attributes.onDragStart
+			if attributes.onDragOver != null then	element.ondragover = attributes.onDragOver
+			if attributes.onDragLeave != null then	element.ondragleave = attributes.onDragLeave
+			if attributes.onDrop != null then	element.ondrop = attributes.onDrop
+			if attributes.onDragEnd != null then	element.ondragend = attributes.onDragEnd
+
 			if styleWhenFocused == null
 				if attributes.onBlur != null then	element.onblur = attributes.onBlur
 				if attributes.onFocus != null then	element.onfocus = attributes.onFocus
 			
 		if styleWhenHovering != null
 			Style styleWhenNotHovering = getStyleToRevert originalStyle:style, styleWhenHovering
-			element.onpointerover = setStyle(element, styleWhenHovering)
-			element.onpointerout  = setStyle(element, styleWhenNotHovering)
+			element.onpointerover = setStyle(element, styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
+			element.onpointerout  = setStyle(element, styleWhenNotHovering); if attributes?.onPointerOut != null then attributes.onPointerOut(.)
 		
 		if styleWhenFocused != null
 			Style styleWhenNotFocused = getStyleToRevert originalStyle:style, styleWhenFocused
@@ -144,7 +151,7 @@ global static class html
 			element.scrolledIntoView = false
 
 		if attributes?.scrollToTop then element.scrollTop = 0
-		if attributes?.scrollToBottom then element.scrollTop = element.scrollHeight; print element.scrollTop, element.scrollHeight
+		if attributes?.scrollToBottom then element.scrollTop = element.scrollHeight
 
 		element.hasChildren = children != null
 		currentNode = nextNode
@@ -875,13 +882,26 @@ global static class html
 		            dynamic data = null               // The data attributes of the element
 		            void(string url) onNavigate = null    // Called before the user navigates the page to a new url
 		            void(string url) onUrlChanged = null  // Called after the url of the page changed (including in-page navigations)
+		            void() onLoaded = null                // Called when a page finished loading (also after a reload)
+		            void(string error) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it)
+		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
+		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
+		            void() onNewPage = null // Called when another page starts (a navigation or reload, not a navigation within the page), before its scripts run
+		            void(int level, string message, int line, string source) onConsoleMessage = null // Called for each message of the page's console: level 0 to 3 (verbose, info, warning, error), the source's url and line
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
 		WebView element = cast div tag:"webview", attributes, style, data, location
 		element.onWillNavigate = onNavigate
 		element.onUrlChanged = onUrlChanged
+		element.onLoaded = onLoaded
+		element.onLoadFailed = onLoadFailed
+		element.onMessage = onMessage
+		element.onContextMenu = onContextMenu
+		element.onNewPage = onNewPage
+		element.onConsoleMessage = onConsoleMessage
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
+			element.url = initialUrl
 			element.src = initialUrl
 		if !element.hasHandlers
 			element.hasHandlers = true
@@ -889,11 +909,32 @@ global static class html
 				if element.onWillNavigate != null
 					element.onWillNavigate(event.url)
 			element.on "did-navigate"
+				element.url = event.url
+				if element.onNewPage != null
+					element.onNewPage()
 				if element.onUrlChanged != null
 					element.onUrlChanged(event.url)
 			element.on "did-navigate-in-page"
-				if event.isMainFrame and element.onUrlChanged != null
+				if not event.isMainFrame then return
+				element.url = event.url
+				if element.onUrlChanged != null
 					element.onUrlChanged(event.url)
+			element.on "did-finish-load"
+				if element.onLoaded != null
+					element.onLoaded()
+			// -3 (ERR_ABORTED): another navigation replaced it
+			element.on "did-fail-load"
+				if event.isMainFrame and event.errorCode != -3 and element.onLoadFailed != null
+					element.onLoadFailed(event.errorDescription)
+			element.on "ipc-message"
+				if element.onMessage != null
+					element.onMessage(event.channel, event.args[0])
+			element.on "context-menu"
+				if element.onContextMenu != null
+					element.onContextMenu(event.params)
+			element.on "console-message"
+				if element.onConsoleMessage != null
+					element.onConsoleMessage(event.level, event.message, event.line, event.sourceId)
 		return element
 
 	global body: expand Attributes attributes = {} // The attributes of the element
@@ -1083,8 +1124,10 @@ global static class html
 				openKey = key
 			refresh
 		onMouseDown:
-			// By default, the mouse button going down moves the focus to what it hits. Also the handler of the menu's overlay
-			if keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.target.closest("input, textarea, select, [contenteditable]") and not ev.currentTarget.contains(html.activeElement) then ev.preventDefault
+			// By default, the mouse button going down moves the focus to what it hits, and with Shift it selects the page's text up to
+			// there. Not prevented in text fields, where Shift extends their selection. Also the handler of the menu's overlay
+			if ev.target.closest("input, textarea, select, [contenteditable]") then return
+			if ev.shiftKey or (keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.currentTarget.contains(html.activeElement)) then ev.preventDefault
 			
 		if isOpen	
 			overlay backgroundColor:overlayColor, display:block, zIndex:100

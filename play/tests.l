@@ -2,7 +2,7 @@ tests
 	// Simulate a click by a given player.
 	// Always test that each player can only interact with items they are allowed to interact with.
 	// Example:
-	//     click {250,350} by bluePlayer
+	//     click {250,350}, user:bluePlayer.playerIndex
 	importance:5
 	void click: Vector2 pos	// The screen position to click
 		        TouchType with = LeftMouseButton	// LeftMouseButton, MiddleMouseButton, RightMouseButton, Finger, Pen
