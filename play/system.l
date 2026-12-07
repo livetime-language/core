@@ -147,9 +147,12 @@ global transient skipInit unit system
 			system.isMobile = true;
 		}
 		if(!isHeadless && !isEmbedded) {
-			window.onresize = e => { 
+			// An app that doesn't run (Stop, Pause, Manipulator, Slide) shows the same moment again at the new size: a tick would advance it
+			window.onresize = e => {
 				graphics.onResize();
-				if(system.playMode <= 3/*Stop,Pause,Manipulator,Slide*/ && system.engineStarted) core.tick(/*draw*/true);
+				if(system.playMode > 3 || !system.engineStarted) return
+				if(system.runningTestName) core.runTest(system.runningTestFunction(), -1, core.frame - 1, core.interrruptAtOutputIndex)
+				else core.goToFrame(core.frame - 1, core.interrruptAtOutputIndex, false)
 			}
 		}
 			
@@ -157,20 +160,22 @@ global transient skipInit unit system
 		if(typeof(backend) != "undefined") await backend.connect2()
 
 	// This is called when the application starts for the first time
-	private start: bool isDebug = false	// The application is edited and run by an IDE (in vscode or a web browser)
+	// The application is edited and run by an IDE (in vscode or a web browser) with debug, or if the page defines _sendToEditor (hasEditor).
+	// After that start reads isDebug
+	private start: bool debug = false
 	               bool isEmbedded = false	// The application is embedded in a web worker of the web based IDE
 		try
 			system.log "system.start"
 			let now = PlainDate.preciseTime
 			this.referenceSizes = []
-			
+
 			initMedia
 			initPlatform isHeadless:false, isEmbedded
+			isDebug = debug or hasEditor
 			app??.init()
 			this.engineStarted = false
 			this.homeFrame = 0
 			this.homeInterrruptAtOutputIndex = -1
-			this.isDebug = isDebug or false
 			if backend?? then await backend??.connect2()
 			statistics.startTime = now
 			showDebugInfo = getLocalStorageObject("showDebugInfo") == "true"
@@ -229,12 +234,18 @@ global transient skipInit unit system
 			core.onError .
 			updatePageIconAndTitle
 		
-	string runningTestFunction = null
+	// The test that runs in the app until Stop (runTest): its class, a dot and its function's name. Each run looks its function up, so
+	// after a code change the new code of the test runs
+	string runningTestName = ""
+
+	// The function of runningTestName: the class ends at the first dot (the name of a test may contain dots), without one it is of tests
+	dynamic runningTestFunction
+		int dot = runningTestName.indexOf(".")
+		return dot >= 0 ? global[runningTestName.substring(0 to dot)][runningTestName.substring(dot + 1)] : global["tests"][runningTestName]
+
 	private runTest: string testFunctionName, int id
 		playMode = Pause
-		let parts = testFunctionName.split(".")
-		if parts.length < 2 then parts = ["tests", testFunctionName or "main"]
-		runningTestFunction = global[parts[0]][parts[1]]
+		runningTestName = testFunctionName or "main"
 		core.output.clear
 		core.runTest runningTestFunction, id
 
@@ -270,7 +281,7 @@ global transient skipInit unit system
 	// This is called after every code change to replay all inputs with the new code
 	internal async replay: bool updateMedia
 		system.log "system.replay"
-		if runningTestFunction
+		if runningTestName
 			core.runTest runningTestFunction, targetFrame:core.frame-1, interrruptAtOutputIndex:core.interrruptAtOutputIndex
 		else
 			core.goToFrame core.frame-1, core.interrruptAtOutputIndex, codeChanged:true
@@ -291,7 +302,7 @@ global transient skipInit unit system
 		if saveHome
 			homeFrame = targetFrame
 			homeInterrruptAtOutputIndex = interrruptAtOutputIndex
-		if runningTestFunction
+		if runningTestName
 			core.runTest runningTestFunction, targetFrame, interrruptAtOutputIndex
 		else
 			core.goToFrame targetFrame, interrruptAtOutputIndex, codeChanged:false
@@ -326,7 +337,10 @@ global transient skipInit unit system
 	internal stop
 		playMode = Stop
 		gizmo.clear
-		runningTestFunction = null
+		runningTestName = ""
+		// Its frames are gone
+		homeFrame = 0
+		homeInterrruptAtOutputIndex = -1
 		updatePageIconAndTitle
 		try
 			core.stop
@@ -404,6 +418,10 @@ global transient skipInit unit system
 	// Defined by the dev server page (live value) and the web IDE's worker shims (true); other
 	// editor hosts like the vscode webview don't define it but are connected by construction
 	inline js bool isConnectedToEditor => (typeof globalThis._isConnectedToEditor == "undefined" ? true : globalThis._isConnectedToEditor)
+
+	// An editor runs the app: the page defined _sendToEditor before the app's code (the dev page of the LiveTime extension, the
+	// Application panel of an IDE), so system.start starts in debug
+	inline js bool hasEditor => typeof _sendToEditor == "function"
 
 
 	const string[PlayMode] iconForPlayMode = {

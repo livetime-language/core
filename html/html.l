@@ -328,6 +328,8 @@ HTMLElement WebView
 	native void(string error) onLoadFailed
 	native void(string channel, dynamic message) onMessage
 	native void(dynamic params) onContextMenu
+	native void() onNewPage
+	native void(int level, string message, int line, string source) onConsoleMessage
 	bool hasHandlers
 	
 	inline js void downloadURL(string url) this.downloadURL(url)

@@ -79,9 +79,16 @@ transient skipInit static class backend
 		// 	PocketBase = window.__pocketbaseModule.default
 		// }
 		
-		// Use the PocketBase client embedded in the main.js bundle
+		// Use the PocketBase client embedded in the main.js bundle. Without a url it is the server of the page. In debug that is the development
+		// server if it is a PocketBase server (the Application panel of an IDE serves the app from the server of its checkout), otherwise the one
+		// at localhost:8090 (the dev page of the LiveTime extension serves only the app)
 		if(url)	backend.url = url + "/"
-		else	backend.url = window.location && window.location.host && !system.isDebug ? location.origin : "http://localhost:8090"
+		else if(!system.isDebug)	backend.url = window.location?.host ? location.origin : "http://localhost:8090"
+		else {
+			let servesApi = false
+			try { servesApi = window.location?.host && (await (await fetch(location.origin + "/api/health")).json()).code == 200 } catch {}
+			backend.url = servesApi ? location.origin : "http://localhost:8090"
+		}
 		if(backend.pocketbase) backend.pocketbase.realtime.unsubscribe();
 		backend.pocketbase = backend.pocketbaseOrBatch = new PocketBase(backend.url);
 		backend.subscriptions = null

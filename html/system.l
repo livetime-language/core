@@ -51,6 +51,9 @@ global transient skipInit unit system
 	public inline js string basePath	=> _basePath
 	public inline js string referrer	=> document.referrer
 	public inline js string protocolAndHost() (window.location?.host && !system.isDebug ? location.origin : "http://localhost")
+	// An editor runs the app: the page defined _sendToEditor before the app's code (the dev page of the LiveTime extension, the
+	// Application panel of an IDE), so system.start starts in debug
+	inline js bool hasEditor => typeof _sendToEditor == "function"
 	public inline js dynamic networkInformation() navigator.connection
 	public inline js void reload() location.reload(/*forceReload=*/true)
 
@@ -87,9 +90,10 @@ global transient skipInit unit system
 
 	inline js float startTime => _startTime
 			
+	// The app is edited and run by an IDE with isDebug, or if the page defines _sendToEditor (hasEditor)
 	async start: bool isDebug
 		try
-			this.isDebug = isDebug
+			this.isDebug = isDebug or hasEditor
 			// print Time.preciseTime - startTime
 			
 			this.referenceSizes = [
@@ -180,7 +184,7 @@ global transient skipInit unit system
 
 	onError: Error error
 		system.logError error
-		sendStringToEditor("exception|{(error?.stack).replaceAll("\n", "\\n")}||0")
+		sendStringToEditor("exception|{(error?.stack or "{error}").replaceAll("\n", "\\n")}||0")
 
 	internal inline js void sendToEditor: dynamic message
 		if(system.isDebug) _sendToEditor(message)

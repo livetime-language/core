@@ -151,7 +151,7 @@ global static class html
 			element.scrolledIntoView = false
 
 		if attributes?.scrollToTop then element.scrollTop = 0
-		if attributes?.scrollToBottom then element.scrollTop = element.scrollHeight; print element.scrollTop, element.scrollHeight
+		if attributes?.scrollToBottom then element.scrollTop = element.scrollHeight
 
 		element.hasChildren = children != null
 		currentNode = nextNode
@@ -886,6 +886,8 @@ global static class html
 		            void(string error) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it)
 		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
 		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
+		            void() onNewPage = null // Called when another page starts (a navigation or reload, not a navigation within the page), before its scripts run
+		            void(int level, string message, int line, string source) onConsoleMessage = null // Called for each message of the page's console: level 0 to 3 (verbose, info, warning, error), the source's url and line
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
 		WebView element = cast div tag:"webview", attributes, style, data, location
@@ -895,6 +897,8 @@ global static class html
 		element.onLoadFailed = onLoadFailed
 		element.onMessage = onMessage
 		element.onContextMenu = onContextMenu
+		element.onNewPage = onNewPage
+		element.onConsoleMessage = onConsoleMessage
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
 			element.url = initialUrl
@@ -906,6 +910,8 @@ global static class html
 					element.onWillNavigate(event.url)
 			element.on "did-navigate"
 				element.url = event.url
+				if element.onNewPage != null
+					element.onNewPage()
 				if element.onUrlChanged != null
 					element.onUrlChanged(event.url)
 			element.on "did-navigate-in-page"
@@ -926,6 +932,9 @@ global static class html
 			element.on "context-menu"
 				if element.onContextMenu != null
 					element.onContextMenu(event.params)
+			element.on "console-message"
+				if element.onConsoleMessage != null
+					element.onConsoleMessage(event.level, event.message, event.line, event.sourceId)
 		return element
 
 	global body: expand Attributes attributes = {} // The attributes of the element

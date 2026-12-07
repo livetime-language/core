@@ -50,6 +50,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.
 - Stored lambdas are objects: `js` bodies call them with `.invoke(...)`.
+- Members without parameters that compute their value (`Run run => …`, `int count` with a body) are functions in `js` bodies: call them (`browser.run()`), a field is read as it is.
 - Function types have no async variant: to await a lambda, take a `stored void()` parameter and `await (dynamic)run()`.
 - A `void()` assigned to a field drops the Promise of an async lambda.
 - `new SomeClass()` in `js` bodies gets no field defaults (LiveTime passes them at its call sites): create LiveTime objects in LiveTime code.
