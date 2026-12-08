@@ -145,7 +145,11 @@ global static class html
 			parentNode = prevParentNode
 
 		if attributes?.scrollIntoView
-			if not element.scrolledIntoView then element.scrollIntoView {block:"nearest"}
+			// In a refresh at its end, when the layout is final: e.g. forDraggable gives the wrapper of an item display:contents only after
+			// drawing the item, so a list drawn in this refresh isn't as high as it will be yet and doesn't scroll
+			if not element.scrolledIntoView
+				if refreshInProgress then elementsToScrollIntoView.add element
+				else element.scrollIntoView {block:"nearest"}
 			element.scrolledIntoView = true
 		else if element.scrolledIntoView
 			element.scrolledIntoView = false
