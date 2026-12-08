@@ -433,14 +433,43 @@ global static class html
 		                      dynamic data = {}                 // The data attributes of the element
 							  bool focusInitially = false       // Focus the element when its first created. It will not be focused again when the page is refreshed.
 							  Style styleWhenFocused = null         // The css style to apply when the element is focused
+							  bool showValueWhileTyping = false // Every draw shows the value, also while the user types: what onInput makes of the typed text shows at once (digits only, a field cleared after a typed comma)
 		                      SourceCodeLocation location
 		let element = div tag:rows > 1 ? "textarea" : "input", attributes, style, data, focusInitially, styleWhenFocused, location
 		element.rows = rows
-		element.value = value
+		showValue element, value, whileTyping:showValueWhileTyping
 		element.placeholder = placeholder
 		element.readOnly = readOnly
 		element.oninput = onInput(element.value)
 		return element
+
+	// Shows the value of a draw in a field (input, textarea) without undoing what the user types. While the field has the focus, it keeps
+	// its text: the first draw after the user typed has the app's value for the text (1.0 for 1, the old value while the text isn't valid
+	// yet), later draws keep it while they have the same value. Another value is the app's change (it cleared the field), which the field
+	// shows. When the user ends the typing (trackTypingInFields), the field shows the value if it differs from its text.
+	// whileTyping: every draw shows the value, what the app makes of the typed text at once.
+	// The field keeps the app's value for its text (valueOfText) and whether the user typed since its last draw (typedSinceDraw)
+	js void showValue: HTMLElement field, string value, bool whileTyping = false
+		value = String(value ?? "")
+		const keepsText = !whileTyping && field == document.activeElement && (field.typedSinceDraw || value === field.valueOfText)
+		field.typedSinceDraw = false
+		field.valueOfText = value
+		if(!keepsText && field.value !== value) field.value = value
+
+	// Before the app's handlers: the user typed into a field (showValue), or ended the typing by doing something the app may act on: Enter,
+	// Escape, Tab, the up and down arrows of a single-line field (they move the caret in a textarea), a click elsewhere that keeps the focus
+	// in the field. Not Enter that ends a composition
+	private js void trackTypingInFields
+		const endTyping = field => { field.typedSinceDraw = false; field.valueOfText = field.value }
+		addEventListener("input", ev => { if("valueOfText" in ev.target) ev.target.typedSinceDraw = true }, true)
+		addEventListener("keydown", ev => {
+			const field = ev.target, keys = field.tagName == "TEXTAREA" ? /^(Enter|Escape|Tab)$/ : /^(Enter|Escape|Tab|ArrowUp|ArrowDown)$/
+			if("valueOfText" in field && !ev.isComposing && keys.test(ev.key)) endTyping(field)
+		}, true)
+		addEventListener("pointerdown", ev => {
+			const field = document.activeElement
+			if(field && "valueOfText" in field && ev.target != field) endTyping(field)
+		}, true)
 
 	// ---------------------------------------- Radio & Toggle ----------------------------------------
 	
@@ -549,7 +578,7 @@ global static class html
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
 		let element = div tag:"input", attributes, style, data, location
-		element.value = model
+		showValue element, model
 		element.placeholder = placeholder
 		element.type = type
 		element.oninput = model = element.value; changeHandler
@@ -567,7 +596,7 @@ global static class html
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
 		let element = div tag:"input", attributes, style, location
-		element.value = model
+		showValue element, model
 		element.placeholder = placeholder
 		element.oninput = model = element.value; changeHandler
 		element.onkeydown = if(ev.keyCode == Enter) onEnter()
@@ -583,10 +612,11 @@ global static class html
 		                      expand Attributes attributes = {}    // The attributes of the HTML element
 		                      expand Style style = null            // The css style of the HTML element
 		                      bool updateWithEveryKeystroke = true // Should onChange be called with every keystroke?
+		                      bool showValueWhileTyping = false    // Every draw shows the text, also while the user types: what onChange makes of the typed text shows at once
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
 		let element = div tag:"input", attributes, style, location
-		element.value = text or ""
+		showValue element, text, whileTyping:showValueWhileTyping
 		element.placeholder = placeholder
 		if updateWithEveryKeystroke then element.oninput = onChange(element.value); changeHandler
 		else         element.onchange = onChange(element.value); changeHandler
@@ -713,7 +743,7 @@ global static class html
 		                         SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
 		let element = div tag:"textarea", attributes, style, location
-		element.value = model
+		showValue element, model
 		element.style.minHeight = 16px
 		element.style.overflow = scroll; element.style.height = 1px; element.style.height = element.scrollHeight px; element.style.overflow = hidden
 		element.oninput = model = element.value; element.style.overflow = scroll; element.style.height = 1px; element.style.height = element.scrollHeight px; element.style.overflow = hidden; changeHandler
