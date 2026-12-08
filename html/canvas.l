@@ -57,11 +57,13 @@ Canvas
 	// Move the origin of all following drawing operations
 	inline js void translate(Vector2 offset) this.context.translate(offset.x, offset.y)
 
-	// Restrict all following drawing operations to a rectangle (until restore)
+	// Restrict all following drawing operations to a rectangle (until restore), with rounded corners if radius is set
 	js void clip: Vector2 pos
 		          Vector2 size
+		          float radius = 0
 		this.context.beginPath()
-		this.context.rect(pos.x, pos.y, size.x, size.y)
+		if(radius > 0) this.context.roundRect(pos.x, pos.y, size.x, size.y, Math.min(radius, size.x/2, size.y/2))
+		else this.context.rect(pos.x, pos.y, size.x, size.y)
 		this.context.clip()
 
 	// Draw a filled rectangle, with rounded corners if radius is set
@@ -75,16 +77,18 @@ Canvas
 		this.context.roundRect(pos.x, pos.y, size.x, size.y, Math.min(radius, size.x/2, size.y/2))
 		this.context.fill()
 
-	// Draw the outline of a rectangle, with rounded corners if radius is set
+	// Draw the outline of a rectangle inside it, with rounded corners if radius is set, or each corner with its own radius (radii: top left,
+	// top right, bottom right, bottom left)
 	js void strokeRectangle: Vector2 pos
 		                     Vector2 size
 		                     Color color = black
 		                     float width = 1
 		                     float radius = 0
+		                     float[] radii = null
 		this.context.strokeStyle = color.colorString
 		this.context.lineWidth = width
 		this.context.beginPath()
-		this.context.roundRect(pos.x + width/2, pos.y + width/2, size.x - width, size.y - width, Math.max(0, radius - width/2))
+		this.context.roundRect(pos.x + width/2, pos.y + width/2, size.x - width, size.y - width, radii ? radii.map(r => Math.max(0, r - width/2)) : Math.max(0, radius - width/2))
 		this.context.stroke()
 
 	// Draw a filled polygon
