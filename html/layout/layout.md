@@ -27,6 +27,7 @@ app
 - `fixed`: no tab, not draggable, others can be dropped beside it. `autoWidth`: as wide as its content, not resizable.
 - `hidden`: left out (e.g. a hidden sidebar). `tabHidden`: no tab, still shown if it was shown last.
 - `closeable`: its switcher's cross calls `close`, which the panel implements (remove it from `panels`, call `layout.close`).
+- `keepsElementsWhileNotShown`: once started, its switcher also draws it while another tab is shown (invisible, same size), so its elements keep their state, e.g. a webview its page. Its `draw` runs then too, before the shown panel's.
 - `tabTogglesVisibility`: its switcher is a sidebar while it shows the panel. A click on its tab while it is shown, or the switcher's cross, hides the switcher (`layout.hideSwitcher`, without it the switcher's panels get `hidden`).
 - Lifecycle: `start` (first time visible), `show` (became visible), `hide` (no longer visible), `focus`, `setCommands: bool shown`.
 - `drawHeaderItems`: draws into its switcher's header while shown, at the right after `drawToolbar`'s buttons (e.g. a pager).

@@ -371,9 +371,14 @@ Layout
 					else
 						div text:closeIcon, title:tooltip, width:30, height:30, flexShrink:0, borderRadius:8, display:flex, alignItems:center, justifyContent:center, cursor:pointer,
 							color:tabColor, styleWhenHovering:{backgroundColor:"#0000000b"}, onClick:dismissShownPanel switcher
-			// The panel
+			// The panel. Those that keep their elements while not shown come first, each in an element of its own that never moves (a webview
+			// that moves loads its page again) and covers the space of the shown panel, also while invisible: they keep their size
 			row flex:1, minHeight:0, overflow:hidden, padding:{0 8 0 8}, position:relative
-				shown.draw
+				for p in findPanelsOf(switcher, all)
+					if p.keepsElementsWhileNotShown and (p == shown or p.isPanelStarted)
+						div key:p.placeKey, display:flex, position:absolute, top:0, bottom:0, left:8, right:8, visibility:p == shown ? "visible" : "hidden"
+							p.draw
+				if not shown.keepsElementsWhileNotShown then shown.draw
 				drawDropZone switcher, centerAllowed:true
 		drawnSwitchers.add switcher
 		switcherElements.add element

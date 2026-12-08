@@ -11,6 +11,7 @@ Panel
 	bool	tabHidden	// Has no tab in its switcher, which still shows it if it is the panel shown last
 	bool	closeable	// While its switcher shows it, the cross at the right end of the switcher's header calls close (Layout.dismissShownPanel)
 	bool	tabTogglesVisibility	// A click on its tab while its switcher shows it, or the switcher's cross, hides the switcher (Layout.hideSwitcher), e.g. the panels of a sidebar
+	bool	keepsElementsWhileNotShown	// Once started, its switcher also draws it while it shows another panel, invisibly and with the same size, so its elements stay as they are, e.g. the page of a webview, which would load again
 	bool	isPanelStarted
 
 	// The key of its place in a Layout
