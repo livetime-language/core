@@ -54,6 +54,12 @@ transient storage
 		}
 		return this.systemPaths[basePath] = base;
 
+	// The absolute path (Node) or file: URL (Capacitor) of a path relative to a base path, null where files are in IndexedDB or a
+	// FileSystemDirectoryHandle (web)
+	async js async string absolutePath: string path, BasePathType basePath = Custom
+		const base = await this.resolveBase(basePath);
+		return typeof base === "string" ? this.joinPath(path, base) : null;
+
 	// Pick the backend based on the base path or handle and the current platform's capabilities
 	private js string backend: dynamic h
 		if (h && typeof h.getDirectoryHandle === "function") return "fsapi"; // FileSystemDirectoryHandle
