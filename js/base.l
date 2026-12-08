@@ -25,14 +25,14 @@ immutable struct int
 	// Example: Make sure the score is at least 0
 	//     score = score atLeast 0
 	importance:4 inline js 
-	int atLeast: int value
+	int atLeast: ensureSingleExecution int value
 		(this < value ? value : this)
 	
 	// Make sure the value never exceets a maximum value
 	// Example: Make sure the percentage is at most 100
 	//     percentage = percentage atMost 100
 	importance:4 inline js 
-	int atMost: int value
+	int atMost: ensureSingleExecution int value
 		(this > value ? value : this)
 
 	// Format the integer as a string
@@ -243,13 +243,13 @@ immutable struct float
 	// Make sure the value never falls below a minimum value
 	// Example: Make sure the score is at least 0
 	//     score = score atLeast 0
-	importance:4 inline js float atLeast: float value
+	importance:4 inline js float atLeast: ensureSingleExecution float value
 		(this < value ? value : this)
 	
 	// Make sure the value never exceets a maximum value
 	// Example: Make sure the percentage is at most 100
 	//     percentage = percentage atMost 100
-	importance:4 inline js float atMost: float value
+	importance:4 inline js float atMost: ensureSingleExecution float value
 		(this > value ? value : this)
 
 	inline js string format: int minFractionDigits = 0, int maxFractionDigits = 2, int minIntegerDigits = 1, bool grouping = false

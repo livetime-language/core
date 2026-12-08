@@ -59,7 +59,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A function that only `js` bodies call is not emitted: call it from LiveTime code too, or write its logic in the `js` body.
 - Inline members of event types must be `inline js` with `this.`.
 - An `interface` of a browser type (`DragEvent`) gets its methods on the browser's prototype, replacing them: declare them `inline js`. A class of that name hides the browser's.
-- `inline` functions substitute their argument expressions: assigning to a field of a parameter changes nothing.
+- `inline` functions substitute their argument expressions: assigning to a field of a parameter changes nothing, and a parameter used more than once evaluates its argument each time unless it is declared `ensureSingleExecution` (`atLeast`, `mod`).
 - `list.includes(x)` on objects throws if `x` is null.
 - A struct read from a list is a copy: change items in `for s in list` or assign the copy back.
 - A method redeclared in a subclass extends the base method (the base runs first); with `override` it replaces it.
