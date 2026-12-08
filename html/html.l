@@ -209,7 +209,7 @@ importance:5 dynamic Attributes
 	string class // A string to assign a class to one or more elements, often used to style several elements
 	string key   // A unique identifier used to find the html element that should be reused
 	string title
-	bool scrollIntoView // Scroll the element just enough to make it fully visible, whenever this changes to true
+	bool scrollIntoView // Scroll the element just enough to make it fully visible, whenever this changes to true (at the end of the refresh, when the layout is final)
 	bool scrollToTop // Scroll the content of the element to the very top on every draw where this is true
 	bool scrollToBottom // Scroll the content of the element to the very bottom on every draw where this is true
 	bool movesWindow // Dragging the element moves the window (Electron windows without the system's title bar, see html.titleBar), except where the elements in it are that the user interacts with: those with a pointer handler, a tooltip or a hover style, fields, buttons and links
@@ -475,6 +475,7 @@ global priority low skipInit static class html
 	private dynamic appliedStyleRules	// The rules of the last refresh (a Set), unless the stylesheet changed since
 	private string styleSheetText	// Their text, null if the stylesheet changed since
 	private bool refreshInProgress = false
+	private HTMLElement[] elementsToScrollIntoView	// The elements whose scrollIntoView became true during a refresh: they scroll at its end
 	private int refreshCount
 	private float lastRefresh // When the last refresh ended (Time.preciseTime)
 	private int refreshTimer  // The delay of the refresh that refreshSoon waits for, 0 if it doesn't wait
@@ -495,6 +496,7 @@ global priority low skipInit static class html
 			refreshCount++
 			system.resetStateIndex
 			styleRules.clear
+			elementsToScrollIntoView.clear
 			nodesCreated = nodesUpdated = 0
 			parentNode = documentBody
 			currentNode = parentNode.firstChild
@@ -513,6 +515,9 @@ global priority low skipInit static class html
 				let next = currentOverlay.nextSibling
 				currentOverlay.remove
 				currentOverlay = next
+			// Those that the draw removed again don't scroll
+			for element in elementsToScrollIntoView
+				element.scrollIntoView {block:"nearest"}
 			focusTabIndex = int.minValue
 			defaultButtonToTriggerWithEnterKey = null
 			// if not overlayNode
