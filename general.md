@@ -43,7 +43,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - Functions that call themselves need a return type.
 - A parameter named like a CSS property (`icon`) is passed as that style in shorthand (`div icon`): use another name.
 - An argument whose last name equals a parameter's name is passed as that parameter (`textIn(selection.to, p)` passes `to`): use labels.
-- `row`, `column`, `span`, `call` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
+- `row`, `column`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
 - In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
 - Inside `onClick:`, `.` is the event: name the loop variables a handler needs.
