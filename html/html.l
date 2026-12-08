@@ -632,6 +632,7 @@ global priority low skipInit static class html
 		initStyleSheet
 		initGlobalEventHandlers
 		initDragAndDrop
+		trackTypingInFields
 	
 	private js void initHandlers
 		window.onresize = e => {

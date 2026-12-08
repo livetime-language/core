@@ -13,6 +13,7 @@ When you are done, always test the build to verify everything works as specified
 # HTML pitfalls
 - An element reuses the one drawn at the same position by the same code, keeping its text but getting the new item's handlers, so a field being edited saves to another item when items move before it. Key lists with fields (`key:`, `keyOf:` of `forDraggable`).
 - A focused element removed by a refresh gets a blur event with the locals of its old draw: check member variables there, not captured locals.
+- A field (`input`, `field`, `textarea`) with the focus keeps what the user types (`html.showValue`): the first draw after typing doesn't change its text, later draws only with another value. Enter, Escape, Tab, the up and down arrows of a single-line field and a click elsewhere that keeps the focus end the typing. So what the app makes of the typed text (digits only, thousands separators, a field cleared because a typed comma added a tag) shows only then, unless the field has `showValueWhileTyping:true`.
 - `state` variables belong to the call's location and its position in the order of calls of a draw, so calls must not change their order while the state matters.
 - `refresh` keeps only the `html.style` rules its `draw` adds (it removes the others at its end): add them in every `draw`.
 - `row` and `column` have no `styleWhenHovering`: use `div display:flex`.

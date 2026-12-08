@@ -27,6 +27,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
 - A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
 - A default argument that is a member of the called object (`edit: string command, Item[] items = selectedItems`) is read from the caller's `this`: `explorer.edit command` emits `explorer.edit(command, this.selectedItems)`, also in lambdas of the same class (`this` is the lambda). Default to `null` and replace it in the body.
+- `a ?? b` isn't null-coalescing: in an assignment it is "Unexpected token", as an argument of a command call (`input a ?? b, width:…`) it compiles without a problem into two arguments, `a` unresolved (`_global.a`). Write `a != null ? a : b`.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
