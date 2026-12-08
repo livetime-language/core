@@ -343,6 +343,9 @@ HTMLElement WebView
 	// 1 is 100%. Chromium keeps the zoom of each host of a session
 	inline js float getZoomFactor() this.getZoomFactor()
 	inline js void setZoomFactor(float factor) this.setZoomFactor(factor)
+	// Whether its methods can be called: they throw until it is in the page and has its page, which it gets anew each time it is put
+	// into the page (a draw that shows it again), so parentNode isn't enough. Such a webview loads src itself
+	inline js bool isReady() (() => { try { return !!this.getWebContentsId() } catch { return false } })()
 	// The session of the partition loads without the HTTP cache. Only before the first webview of the partition is created: a session
 	// keeps the options it was created with
 	static inline js void disableCache(string partition) require("\x40electron/remote").session.fromPartition(partition, {cache:false})
@@ -714,10 +717,12 @@ global priority low skipInit static class html
 	private js void setDataAttributes: HTMLElement element, dynamic attributes
 		if(attributes) {
 			let shadowAttributes = element.shadowAttributes || (element.shadowAttributes = new Map)
+			// null: the element doesn't have the attribute
 			for(let key in attributes) {
-				let value = attributes[key].toString();
+				let value = attributes[key]?.toString() ?? null;
 				if(shadowAttributes.get(key) != value) {
-					element.setAttribute(key, attributes[key]);
+					if(value == null) element.removeAttribute(key)
+					else element.setAttribute(key, value);
 					shadowAttributes.set(key, value);
 				}
 			}
