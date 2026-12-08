@@ -95,6 +95,7 @@ dynamic HTMLElement
 	native void(PointerEvent ev) onpointerup
 	native void(PointerEvent ev) onpointerover
 	native void(PointerEvent ev) onpointerout
+	native void(PointerEvent ev) onpointerleave
 	native void(PointerEvent ev) onpointercancel
 	
 	native void(HtmlKeyboardEvent ev) onkeydown
@@ -220,6 +221,8 @@ importance:5 dynamic Attributes
 	native void(PointerEvent ev) onMouseDown = null	// Execute this code when the user presses down a mouse button on the HTML element (also after a touch). Its preventDefault keeps the focus and the caret where they are
 	native void(PointerEvent ev) onPointerOver = null	// Execute this code when the pointer hovers over the element
 	native void(PointerEvent ev) onPointerOut = null	// Execute this code when the pointer stops hovering over the element
+	native void(PointerEvent ev) onPointerMove = null	// Execute this code when the pointer moves over the element or its children
+	native void(PointerEvent ev) onPointerLeave = null	// Execute this code when the pointer leaves the element and its children (unlike onPointerOut, not when it moves onto a child)
 	native void(HtmlKeyboardEvent ev) onKeyDown = null	// Execute this code when the user presses a key on the keyboard
 	native void(HtmlKeyboardEvent ev) onKeyUp = null	// Execute this code when the user releases a key on the keyboard
 	native void(FocusEvent ev) onBlur = null	// Execute this code when the element loses focus
