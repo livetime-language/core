@@ -141,8 +141,11 @@ global transient skipInit unit system
 		init()
 		this.isInitialized = true
 		
+	// Starts the app again in the same page (its editor sends it after new code). app.onBeforeReplay ends what the last start began, e.g.
+	// processes: then the statics are new, and new code has replaced the classes (static classes keep their fields until then)
 	async replay
 		try
+			app.onBeforeReplay??()
 			sendStringToEditor "start"
 			if resetWhenCodeChanged then html.reset
 			initMedia

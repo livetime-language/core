@@ -20,6 +20,7 @@ When you are done, always test the build to verify everything works as specified
 - `lineHeight` is a factor of the font size, not a length.
 - `forDraggable` drags elements with computed `cursor:move`.
 - Register keys that aren't commands with `html.onKeyDown` once in `app.start`, with `whileEditingText:false` for keys text fields need.
+- Work after a draw (measuring its elements, a refresh, showing panels) goes into `html.afterRefresh`, not `delay 0`: a delay can run after another refresh or a replay (`system.replay`).
 - Shift-clicks extend the page's selection: `onPointerDown:if ev.shiftKey then ev.preventDefault`.
 - Don't use `userSelect:"none"` on ancestors of inputs: Safari can't type into them.
 - Windows narrower than 1000px get a 500px layout (`system.referenceSizes`).

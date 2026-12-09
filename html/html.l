@@ -482,6 +482,7 @@ global priority low skipInit static class html
 	private int refreshCount
 	private float lastRefresh // When the last refresh ended (Time.preciseTime)
 	private int refreshTimer  // The delay of the refresh that refreshSoon waits for, 0 if it doesn't wait
+	private void()[] callbacksAfterRefresh	// Of afterRefresh, called at the end of the refresh that draws now
 
 	// Call refresh to re-render the html after you changed any data. It re-renders at once: in code that runs during other work (an
 	// event handler in the middle of an edit, a draw), call refreshSoon.
@@ -531,6 +532,21 @@ global priority low skipInit static class html
 		finally
 			refreshInProgress = false
 			lastRefresh = Time.preciseTime
+		// After refreshInProgress: they may refresh, which calls those they add at its own end
+		callbacks := callbacksAfterRefresh
+		callbacksAfterRefresh = []
+		for callback in callbacks
+			try
+				callback()
+			catch
+				system.onError .
+
+	// Calls do at the end of the refresh that draws now, once its elements are in the page: for work after a draw, e.g. that measures its
+	// elements or refreshes (refresh does nothing during a draw). Unlike delay, nothing comes in between: no event, other refresh or replay
+	// of the app (system.replay) can change what the draw computed. Outside a refresh it calls do at once
+	afterRefresh: stored void() do
+		if refreshInProgress then callbacksAfterRefresh.add do
+		else do()
 		
 	// Call refreshSoon instead of refresh for changes that can arrive in bursts, like realtime updates of a database or the progress
 	// of a download, and in code that runs during other work (an event handler in the middle of an edit, a draw). It never re-renders
