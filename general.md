@@ -28,6 +28,8 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
 - A default argument that is a member of the called object (`edit: string command, Item[] items = selectedItems`) is read from the caller's `this`: `explorer.edit command` emits `explorer.edit(command, this.selectedItems)`, also in lambdas of the same class (`this` is the lambda). Default to `null` and replace it in the body.
 - `a ?? b` isn't null-coalescing: in an assignment it is "Unexpected token", as an argument of a command call (`input a ?? b, width:…`) it compiles without a problem into two arguments, `a` unresolved (`_global.a`). Write `a != null ? a : b`.
+- An `inline` function that passes its `string` parameter on to a `Reference<string>` parameter (`editableText model`) emits an empty argument (`html.editableText(, …)`), a syntax error only `node --check` of the bundle shows: call the function that takes the `Reference` directly.
+- An `inline` function that passes its `void()` parameter on to a function that isn't inline (`editableText …, onClick`) emits the lambda's body as a bare block, not a lambda: call that function directly.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
