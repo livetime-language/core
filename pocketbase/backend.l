@@ -557,8 +557,17 @@ DatabaseTable<T>
 	importance:5
 	async void remove: T item // An item with a valid id member variable of type string
 		dynamic dynamicItem = item
-		await backend.pocketbaseOrBatch.collection(this.name).delete(dynamicItem.id, {requestKey:null})
+		idsBeingRemoved.add dynamicItem.id
+		try
+			await backend.pocketbaseOrBatch.collection(this.name).delete(dynamicItem.id, {requestKey:null})
+		catch
+			idsBeingRemoved.remove dynamicItem.id
+			throw error
 		items.remove item
+
+	// The ids of the items that remove deletes, until their delete events (subscribe) arrive: the events of updates before the deletion,
+	// which can arrive after the item was removed (also by the app before the server answers), don't add them again
+	private string[] idsBeingRemoved
 		
 	// ------------------------------------------------------- Fetch -------------------------------------------------------
 
@@ -809,7 +818,11 @@ DatabaseTable<T>
 				console.log("subscribe", e.action, e.record)
 				const item = this.items.find(i => i.id == e.record.id)
 				// add already inserted the item if the server answered before this event. It gets the values the server set (hooks)
-				if(e.action == "delete") this.items.removeWhere(i => i.id == e.record.id)
+				if(e.action == "delete") {
+					this.items.removeWhere(i => i.id == e.record.id)
+					this.idsBeingRemoved = this.idsBeingRemoved.filter(id => id != e.record.id)
+				}
+				else if(this.idsBeingRemoved.includes(e.record.id)) return
 				else if(item) this.assignEventRecord(item, e.record)
 				else this.items.push(e.record)
 				notify()
