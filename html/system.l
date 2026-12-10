@@ -127,12 +127,13 @@ global transient skipInit unit system
 			updatePageIconAndTitle
 		
 	// Load a font file as a css font family. Text that is shown before the font is loaded uses the next font of its font family list
-	// until then, so await the call if the first text needs the font
+	// until then, so await the call if the first text needs the font. With a unicodeRange (CSS syntax: "U+F8D0-F8FF"), the font only draws
+	// those characters, the others are drawn by the next font of the list, even if the font has them
 	// Example:
 	//     system.loadFont "media/Inter.woff2", family:"Inter"
 	//     div "Hello", fontFamily:"Inter, sans-serif"
-	js async void loadFont: string file, string family = "OpenSans"
-		let font = new FontFace(family, `url("${_basePath}${file}")`, {display:"swap"});
+	js async void loadFont: string file, string family = "OpenSans", string unicodeRange = "U+0-10FFFF"
+		let font = new FontFace(family, `url("${_basePath}${file}")`, {display:"swap", unicodeRange});
 		document.fonts.add(font);
 		await font.load();
 		
