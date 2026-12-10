@@ -121,6 +121,7 @@ KeyboardShortcut
 	void() do
 	void(bool cancelled) release = null
 	bool whileEditingText = true
+	bool() isActive = null
 	
 // Phase of a touch or a click
 enum TouchPhase: Still, Down, Move, Up, Canceled
@@ -167,7 +168,7 @@ unit html
 			const side = /^(Alt|Control|Shift|Meta)(Left|Right)$/.exec(ev.code);
 			if(side || !editingText || ev.ctrlKey || ev.altKey || ev.metaKey || /^(F\d+|Escape)$/.test(key)) {
 				const shortcut = html.keyboardShortcuts.get(side ? side[2].toLowerCase() + {Alt:"alt", Control:"ctrl", Shift:"shift", Meta:"meta"}[side[1]] : html.pressedAccelerator(ev));
-				if(shortcut && (shortcut.whileEditingText || !editingText)) {
+				if(shortcut && (shortcut.whileEditingText || !editingText) && (!shortcut.isActive || shortcut.isActive.invoke())) {
 					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count
 					if(!shortcut.release) shortcut.do.invoke()
 					else if(!ev.repeat) {
@@ -254,7 +255,8 @@ unit html
 		          stored void() do
 		          stored void(bool cancelled) release = null	// Called when the keys are released (keyup of the key or a modifier, or the window lost the focus). With it, do isn't called for repeats of the held key. cancelled: another key was pressed meanwhile (a combination, e.g. Right Option and L type "@") or the window lost the focus
 		          bool whileEditingText = true	// Handle the accelerator also while the user edits text in a text field (with false, the keys keep their default action there: on a Mac Alt+L types "@" on a German keyboard and Ctrl+A moves the caret to the start of the line)
-		keyboardShortcuts[normalizeAccelerator(accelerator)] = {do, release, whileEditingText}
+		          stored bool() isActive = null	// Whether it handles the keys now (null: always). Otherwise they go on to the onKeyDown listeners and keep their default action, e.g. while the command of an arrow key is disabled
+		keyboardShortcuts[normalizeAccelerator(accelerator)] = {do, release, whileEditingText, isActive}
 
 	// Removes the listener of an accelerator (onKeyboardShortcut), so its keys keep their default action
 	removeKeyboardShortcut: string accelerator
