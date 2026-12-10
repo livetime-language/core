@@ -432,10 +432,11 @@ global transient skipInit unit system
 	//     if system.confirm "Delete {item.name}?", ok:"Delete" then items.remove item
 	js bool confirm: string message     // The question
 	                 string ok = "OK"   // The label of the button that confirms (browsers always show "OK")
+	                 string cancel = "Cancel"   // The label of the button that cancels (browsers always show "Cancel")
 		// The native dialog of Electron: after its window.confirm, text fields can't get the focus on Windows
 		if(!system.isElectron) return window.confirm(message)
 		const remote = require('@electron/remote')
-		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons:[ok, "Cancel"], defaultId:0, cancelId:1}) == 0
+		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons:[ok, cancel ?? "Cancel"], defaultId:0, cancelId:1}) == 0
 
 	// Shows a message in a dialog with an OK button and waits until the user closes it
 	// Example:
