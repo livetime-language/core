@@ -94,20 +94,25 @@ transient storage
 	// Show a dialog to pick a file to open, returns null if canceled
 	// The file can be passed to readBinaryFile and writeBinaryFile, getFileName returns its name. It is
 	// Electron: an absolute path, Web: a FileSystemFileHandle or a File where the File System API is not available (Firefox, Safari, Capacitor)
+	// startIn is the system's folder it shows first: "desktop", "documents", "downloads", "music", "pictures" or "videos" (Electron and the
+	// File System API know these names). Without it, or where the browser can't choose (Firefox, Safari, Capacitor), the system decides
 	async js async dynamic showOpenFilePicker: string description
 		                                       string mimeType
 											   string[] extensions
+											   string startIn = ""
 		if(_global.core && !_global.core.isPremiere) return null;
 		if (typeof require === "function") {
 			try {
-				const result = await require("@electron/remote").dialog.showOpenDialog({filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["openFile"]});
+				const remote = require("@electron/remote");
+				const defaultPath = startIn ? remote.app.getPath(startIn) : undefined;
+				const result = await remote.dialog.showOpenDialog({defaultPath, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["openFile"]});
 				return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
 			} catch (e) {}
 		}
 		if (typeof window === "undefined") return null;
 		if (window.showOpenFilePicker) {
 			try {
-				return (await window.showOpenFilePicker({types: [{description, accept: {[mimeType]: extensions}}]}))[0];
+				return (await window.showOpenFilePicker({startIn: startIn || undefined, types: [{description, accept: {[mimeType]: extensions}}]}))[0];
 			} catch (e) { return null; }
 		}
 		return await new Promise(resolve => {

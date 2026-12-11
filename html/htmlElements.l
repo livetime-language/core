@@ -1068,7 +1068,11 @@ global static class html
 			if attributes.onRightClick != null then element.oncontextmenu = attributes.onRightClick
 		
 		if onClickOutside != null
-			element.onclick = if .target == element then onClickOutside()
+			// Only a click that also started on the overlay: a drag that starts in a dialog (selecting text) and ends outside it clicks the
+			// overlay too, the closest element that has both ends
+			dynamic overlayElement = element
+			element.onpointerdown = overlayElement.pressStartedOutside = ev.target == element
+			element.onclick = if .target == element and overlayElement.pressStartedOutside then onClickOutside()
 		// The window doesn't move where the overlay covers an element that moves it
 		if windowMoverDrawn then setAppRegion element, "no-drag"
 
