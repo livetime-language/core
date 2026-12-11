@@ -10,7 +10,7 @@ global static class html
 	// Dragging starts when the user presses an element with cursor:move (on touch screens: presses and holds it) and moves the pointer.
 	// The parent element (a column, or a row that doesn't wrap) is the drop zone. A preview with the size of the dragged item shows where it will be dropped.
 	// A hint at the pointer can tell what dropping the item on a list does, for example while the user holds CmdOrCtrl (Cmd on Apple
-	// devices, Ctrl everywhere else). canDrop can allow an item only at some positions of a list, or in none of them (then the item
+	// devices, Ctrl everywhere else) or Alt (Option on Apple devices). canDrop can allow an item only at some positions of a list, or in none of them (then the item
 	// goes back where it was while it is near that list).
 	// Pressing a selected item (isSelected) drags the selected items of all lists of the group along: they leave their lists and follow it as a
 	// stack with their number, the drop preview has the size of the pressed item. They are dropped together and in their order (that of the
@@ -35,10 +35,10 @@ global static class html
 		                 void(T it, int i) do	// Draw the item
 		                 string(T it) keyOf = null	// A unique key of the item (by default its index): its elements follow it when items are added, removed or moved before it, so a field that is being edited keeps its item and the focus
 		                 stored void(T it) onDrag = null	// The user started to drag the item
-		                 stored void(T it, T prev, T next, bool cmdOrCtrl) onDrop = null	// The user dropped the item between prev and next (its neighbors in this list without the dragged items, null at the start or end; for each further dragged item prev is the one before it), cmdOrCtrl tells whether CmdOrCtrl was held
+		                 stored void(T it, T prev, T next, bool cmdOrCtrl, bool alt) onDrop = null	// The user dropped the item between prev and next (its neighbors in this list without the dragged items, null at the start or end; for each further dragged item prev is the one before it), cmdOrCtrl and alt tell whether CmdOrCtrl and Alt were held
 		                 stored bool(T it, int index) canDrop = null	// Whether the item can be dropped at index of this list (not counting the dragged items; everywhere if null). Dragged items are dropped where all of them can be, or put back where the pressed one was
 		                 stored bool(T it) isSelected = null	// Whether the item is selected: pressing a selected item drags all selected items of the group
-		                 stored string(T it, bool cmdOrCtrl) hint = null	// The html shown at the pointer while the item is dragged over this list (none if empty), cmdOrCtrl tells whether CmdOrCtrl is held
+		                 stored string(T it, bool cmdOrCtrl, bool alt) hint = null	// The html shown at the pointer while the item is dragged over this list (none if empty), cmdOrCtrl and alt tell whether CmdOrCtrl and Alt are held
 		                 stored void(T it, int index) onDragOver = null	// The item was dragged to index of this list (not counting the dragged items), also when dragging starts in its own list
 		                 stored bool(T it, int index) copies = null	// Whether dropping the item at index of this list copies it: while it is dragged there, it is also drawn where it was
 		                 stored string(T it, int index) badge = null	// The text at the top right of the pressed item while it is over index of this list (none if empty), by default the number of dragged items if there are several
@@ -83,7 +83,7 @@ global static class html
 		if d?.zone == zone
 			// Only lists of the same group exchange items, so the source has the same item type
 			ItemDropZone<T> source = cast d.source
-			string text = hint != null ? hint(source.items[d.sourceIndex], d.cmdOrCtrl) : ""
+			string text = hint != null ? hint(source.items[d.sourceIndex], d.cmdOrCtrl, d.alt) : ""
 			if text then d.hint = div text, key:"dragHint", style:hintStyle
 			else         d.hint = null
 			moveHint
@@ -97,7 +97,7 @@ global static class html
 	global bool dropArea: string group	// The group of the lists whose items can be dropped here
 		              stored bool(dynamic it) canDrop = null	// Whether the item can be dropped here (if null, every item can)
 		              stored void(Vector2 at) onDragOver = null	// The items were dragged to at (on every move of the pointer)
-		              stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl) onDrop = null	// The user dropped the items (in the order of the lists and of their items) at at, cmdOrCtrl tells whether CmdOrCtrl was held
+		              stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl, bool alt) onDrop = null	// The user dropped the items (in the order of the lists and of their items) at at, cmdOrCtrl and alt tell whether CmdOrCtrl and Alt were held
 		AreaDropZone area = {element:parentNode, group, canDrop, onDragOver, onDrop}
 		dropAreas.add area
 		Dragging d = dragging?.started ? dragging : null
@@ -339,11 +339,12 @@ global static class html
 			// Touches that move before they were held long enough scroll instead
 			else if(Math.hypot(d.x - d.startX, d.y - d.startY) > 4) d.timer ? html.endDrag(false) : html.beginDrag()
 		})
-		// Hints and drops can depend on CmdOrCtrl. Capturing, so a drop knows the keys of its pointerup
+		// Hints and drops can depend on CmdOrCtrl and Alt. Capturing, so a drop knows the keys of its pointerup
 		for(const type of ["pointermove", "pointerup", "keydown", "keyup"]) addEventListener(type, ev => {
 			const d = html.dragging, cmdOrCtrl = html.isAppleDevice() ? ev.metaKey : ev.ctrlKey
-			if(!d || d.cmdOrCtrl == cmdOrCtrl) return
+			if(!d || d.cmdOrCtrl == cmdOrCtrl && d.alt == ev.altKey) return
 			d.cmdOrCtrl = cmdOrCtrl
+			d.alt = ev.altKey
 			if(d.started) html.refresh()
 		}, true)
 		addEventListener("keydown", ev => { if(ev.key == "Escape" && html.dragging?.started) { ev.stopPropagation(); html.endDrag(false) } }, true)
@@ -374,6 +375,7 @@ class Dragging
 	HTMLElement preview	// The drop preview in that list
 	int index	// The position in that list, not counting the dragged items
 	bool cmdOrCtrl	// The user holds Cmd (Apple devices) or Ctrl (everywhere else)
+	bool alt	// The user holds Alt (Option on Apple devices)
 	HTMLElement hint	// The hint at the pointer (null if there is none)
 
 // A list that forDraggable drew into an element
@@ -398,7 +400,7 @@ class DropZone
 DropZone ItemDropZone<T>
 	T[] items
 	stored void(T it) onDrag = null
-	stored void(T it, T prev, T next, bool cmdOrCtrl) onDrop = null
+	stored void(T it, T prev, T next, bool cmdOrCtrl, bool alt) onDrop = null
 	stored bool(T it, int index) canDrop = null
 	stored void(T it, int index) onDragOver = null
 	stored bool(T it, int index) copies = null
@@ -435,7 +437,7 @@ DropZone ItemDropZone<T>
 		rest := items.filter not droppedItems.includes(.)
 		T prev = rest[d.index - 1]
 		for item in droppedItems
-			onDrop item, prev, rest[d.index], d.cmdOrCtrl
+			onDrop item, prev, rest[d.index], d.cmdOrCtrl, d.alt
 			prev = item
 
 // An element that dropArea made a drop target: it takes the dragged items wherever the pointer is in it
@@ -443,7 +445,7 @@ DropZone AreaDropZone
 	Vector2 position	// Where the items go, relative to the element
 	stored bool(dynamic it) canDrop = null
 	stored void(Vector2 at) onDragOver = null
-	stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl) onDrop = null
+	stored void(dynamic[] items, Vector2 at, bool cmdOrCtrl, bool alt) onDrop = null
 
 	override bool accepts: Dragging d, int index
 		if canDrop == null then return true
@@ -455,7 +457,7 @@ DropZone AreaDropZone
 		if onDragOver != null then onDragOver position
 
 	drop: Dragging d, dynamic[] dragged
-		if onDrop != null then onDrop dragged, position, d.cmdOrCtrl
+		if onDrop != null then onDrop dragged, position, d.cmdOrCtrl, d.alt
 
 	override bool isArea => true
 
