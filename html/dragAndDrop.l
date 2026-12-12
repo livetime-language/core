@@ -46,9 +46,19 @@ global static class html
 		                 SourceCodeLocation location
 		ItemDropZone<T> zone = {element:parentNode, before:currentNode ? currentNode.previousSibling : parentNode.lastChild, group:group ? group : location.toString, items, onDrag, onDrop, canDrop, onDragOver, copies, badge}
 		dropZones.add zone
-		// Every refresh creates new lists, so the drag switches to them
+		// Every refresh creates new lists, so the drag switches to them, to its source already while the item is only pressed: dragging starts
+		// with the items of the lists of the last refresh (collectDraggedItems). The pressed item may be at another index now. If it left its
+		// list, the press or the drag ends after this refresh, which draws it with the source it had
+		if dragging and dragging.source.element == zone.element
+			int pressedIndex = items.indexOf((T)dragging.pressedItem)
+			if pressedIndex >= 0
+				dragging.source = zone
+				dragging.sourceIndex = pressedIndex
+			else
+				Dragging endedDrag = dragging
+				afterRefresh
+					if dragging == endedDrag then endDrag false
 		Dragging d = dragging?.started ? dragging : null
-		if d and d.source.element == zone.element then d.source = zone
 		if d and d.zone.element == zone.element then d.zone = zone
 		// Back where it was, the item isn't copied
 		bool returns = d and d.zone.element == d.source.element and d.index == d.returnIndex
@@ -66,7 +76,7 @@ global static class html
 			else if not returns and d.zone.copiesItem(item, d.index)
 				zone.copiedElements.add div key:"{key}:copy", display:"contents", pointerEvents:none
 					do item, i
-			wrapper := div key:key, onPointerDown:startDrag ., zone, i, angleWhileDragging
+			wrapper := div key:key, onPointerDown:startDrag ., zone, i, pressedItem:item, angle:angleWhileDragging
 				do item, i
 				// The badge at the top right of the pressed item: what a drop there does, otherwise the number of dragged items
 				string badgeText = isPressed ? d.zone.badgeOf(item, d.index) : ""
@@ -141,11 +151,11 @@ global static class html
 		const d = html.dragging, s = system.scale
 		if(d.hint) Object.assign(d.hint.style, {position:"fixed", left:(d.x + 12)/s + "px", top:(d.y + 16)/s + "px", zIndex:"1001", pointerEvents:"none", whiteSpace:"nowrap"})
 
-	private startDrag: PointerEvent event, DropZone zone, int index, float angle
+	private startDrag: PointerEvent event, DropZone zone, int index, dynamic pressedItem, float angle
 		if event.button != 0 or dragging or getCursor(event.target) != "move" then return
 		// Nested draggables: the innermost item is dragged
 		event.stopPropagation
-		dragging = {source:zone, sourceIndex:index, element:event.currentTarget, angle, pointerId:event.pointerId, x:event.clientX, y:event.clientY, startX:event.clientX, startY:event.clientY}
+		dragging = {source:zone, sourceIndex:index, pressedItem, element:event.currentTarget, angle, pointerId:event.pointerId, x:event.clientX, y:event.clientY, startX:event.clientX, startY:event.clientY}
 		if event.pointerType == Touch
 			dragging.timer = delay 300
 				beginDrag
@@ -316,7 +326,8 @@ global static class html
 		delay 0
 			dragEnded = false
 		removeDragStyles
-		if drop then d.zone.drop d, collectDraggedItems(d)
+		// A list that changed since the pointer last moved may no longer accept the items where the preview is: they go back
+		if drop and d.zone.accepts(d, d.index) then d.zone.drop d, collectDraggedItems(d)
 		refresh
 
 	private js void removeDragStyles
@@ -356,6 +367,7 @@ global static class html
 class Dragging
 	DropZone source	// The list the item comes from
 	int sourceIndex	// The index of the item in the source list
+	dynamic pressedItem	// The item (its index changes when items before it are added or removed)
 	int returnIndex	// Where the item goes back to in the source list, not counting the dragged items
 	bool dragsSelection	// The item is selected (isSelected of forDraggable): the selected items of the group are dragged along
 	dynamic[] items	// The dragged items, in the order of the lists and of their items
@@ -409,13 +421,14 @@ DropZone ItemDropZone<T>
 	override bool copiesItem: dynamic item, int index => copies != null and copies(item, index)
 	override string badgeOf: dynamic item, int index => badge != null ? badge(item, index) : ""
 
-	// Call canDrop with each dragged item, unless they go back where the pressed one was
+	// Call canDrop with each dragged item, unless they go back where the pressed one was. Without dragged items (lists that weren't drawn
+	// again) nothing is accepted
 	bool accepts: Dragging d, int index
 		if canDrop == null or (d.source == this and index == d.returnIndex) then return true
 		T[] draggedItems = cast d.items
 		for item in draggedItems
 			if not canDrop(item, index) then return false
-		return true
+		return draggedItems.length > 0
 
 	addDraggedItems: Dragging d, dynamic[] dragged
 		for items
