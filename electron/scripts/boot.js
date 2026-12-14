@@ -5,7 +5,9 @@ remoteMain.initialize()
 const isDebug = process.argv.includes("debug");
 const shouldOpenDevTools = process.argv.includes("devTools");
 const inBackground = process.argv.includes("background");	// For tests: the window stays hidden, so it never takes the focus or covers other windows
-const urlArgument = process.argv.find(arg => /^(https?|file):\/\//.test(arg));	// e.g. electron dist/pb_public http://localhost:24000
+// e.g. electron dist/pb_public http://localhost:24000. It must be the last argument: on Windows, Electron quits before it runs anything
+// (exit code -1, no output) when another argument follows a url
+const urlArgument = process.argv.find(arg => /^(https?|file):\/\//.test(arg));
 
 // Node.js packages that run in the renderer (e.g. the Claude Agent SDK) need SharedArrayBuffer, which browsers only offer to cross-origin isolated pages
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
