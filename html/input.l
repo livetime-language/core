@@ -160,18 +160,24 @@ unit html
 			const keyTarget = ev.target;
 			const editingText = ev.isComposing || keyTarget.isContentEditable || keyTarget.contentEditable == "true" || keyTarget.contentEditable == "plaintext-only" || keyTarget.tagName == "INPUT" || keyTarget.tagName == "TEXTAREA";
 			const key = ev.key || "";
-			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard)
-			const pressed = html.pressedShortcut;
-			if(pressed && ev.code != pressed.code) pressed.cancelled = true;
 			// A modifier key alone is named after its side ("rightalt"), whatever else is held (AltGr is Ctrl and Right Alt on Windows).
 			// It types nothing, so it is also handled while editing text, and keeps its default action for the keys that follow
 			const side = /^(Alt|Control|Shift|Meta)(Left|Right)$/.exec(ev.code);
+			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard). Not the
+			// Left Ctrl keydown Windows sends before each keydown of AltGr (Right Alt), also before its repeats
+			const pressed = html.pressedShortcut;
+			const isAltGrControl = ev.code == "ControlLeft" && pressed?.code == "AltRight";
+			if(pressed && ev.code != pressed.code && !isAltGrControl) pressed.cancelled = true;
 			if(side || !editingText || ev.ctrlKey || ev.altKey || ev.metaKey || /^(F\d+|Escape)$/.test(key)) {
 				const shortcut = html.keyboardShortcuts.get(side ? side[2].toLowerCase() + {Alt:"alt", Control:"ctrl", Shift:"shift", Meta:"meta"}[side[1]] : html.pressedAccelerator(ev));
 				if(shortcut && (shortcut.whileEditingText || !editingText) && (!shortcut.isActive || shortcut.isActive.invoke())) {
-					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count
+					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count. Chromium marks
+					// a keydown as a repeat only if the keydown before it had the same key, so the repeats of AltGr, which alternate with
+					// Left Ctrl, aren't marked. A modifier that goes down again is held, as each keyup of a modifier ends the press (keys
+					// other than modifiers that are released while Cmd is held on a Mac send no keyup: they are pressed again)
+					const isRepeat = ev.repeat || side && ev.code == pressed?.code;
 					if(!shortcut.release) shortcut.do.invoke()
-					else if(!ev.repeat) {
+					else if(!isRepeat) {
 						html.releaseShortcut(true)
 						html.pressedShortcut = {shortcut, code:ev.code, cancelled:false}
 						shortcut.do.invoke()
