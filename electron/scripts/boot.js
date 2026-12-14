@@ -258,3 +258,16 @@ app.on('ready', function() {
 
 // Windows and webviews (pages tested in a webview with nodeintegration behave like Electron apps) can use @electron/remote
 app.on('web-contents-created', (_, webContents) => remoteMain.enable(webContents))
+
+// A webview whose element has onOpenInNewTab (html.webview) asks for it once its page is ready: links it opens in a new tab (Ctrl/Cmd+click,
+// middle-click, target=_blank) go to the element instead of a window (WebView.routeNewTabsToElement). Popups (window.open with a size or
+// without a url, Shift+click) stay windows: sign-in popups need their opener, a script writes into an empty one
+require('electron').ipcMain.on('webview.routeNewTabsToHost', (event, guestId) => {
+	const guest = require('electron').webContents.fromId(guestId);
+	if(!guest || guest.hostWebContents != event.sender) return;
+	guest.setWindowOpenHandler(({url, disposition}) => {
+		if(disposition != 'foreground-tab' && disposition != 'background-tab' || url == 'about:blank') return {action:'allow'};
+		event.sender.send('webview.openInNewTab', guestId, url, disposition == 'background-tab');
+		return {action:'deny'};
+	});
+});

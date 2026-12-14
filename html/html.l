@@ -332,6 +332,7 @@ HTMLElement WebView
 	native void(string channel, dynamic message) onMessage
 	native void(dynamic params) onContextMenu
 	native void() onNewPage
+	native void(string url, bool inBackground) onOpenInNewTab
 	native void(int level, string message, int line, string source) onConsoleMessage
 	bool hasHandlers
 	
@@ -343,6 +344,11 @@ HTMLElement WebView
 	// it does for a tenth of their age if the server sends no Cache-Control header
 	inline js void reloadIgnoringCache() this.reloadIgnoringCache()
 	inline js void openDevTools() this.openDevTools()
+	// Links the page opens in a new tab come to the element as the event "open-in-new-tab" (url, inBackground) instead of opening a window
+	// (boot.js), except in a page with Node.js (nodeintegration): it behaves like an Electron app, whose windows are Electron's. Only once it
+	// is ready (dom-ready), asked once per guest: each time it is put into the page it gets a guest of its own. One listener of the window
+	// finds the element of the guest
+	inline js void routeNewTabsToElement() (this.hasAttribute("nodeintegration") || this.guestIdRoutingNewTabs == this.getWebContentsId() || (window.isListeningToNewTabsOfWebviews ||= (require("electron").ipcRenderer.on("webview.openInNewTab", (_, guestId, url, inBackground) => [...document.querySelectorAll("webview")].find(w => { try { return w.getWebContentsId() == guestId } catch { return false } })?.dispatchEvent(Object.assign(new Event("open-in-new-tab"), {url, inBackground}))), true), require("electron").ipcRenderer.send("webview.routeNewTabsToHost", this.guestIdRoutingNewTabs = this.getWebContentsId())))
 	// 1 is 100%. Chromium keeps the zoom of each host of a session
 	inline js float getZoomFactor() this.getZoomFactor()
 	inline js void setZoomFactor(float factor) this.setZoomFactor(factor)

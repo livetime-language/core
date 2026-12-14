@@ -923,6 +923,7 @@ global static class html
 		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
 		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
 		            void() onNewPage = null // Called when another page starts (a navigation or reload, not a navigation within the page), before its scripts run
+		            void(string url, bool inBackground) onOpenInNewTab = null // Called instead of opening a window for a link the page opens in a new tab: Ctrl/Cmd+click and middle-click (inBackground), Ctrl/Cmd+Shift+click and target=_blank. Popups (window.open with a size or without a url, Shift+click) and pages with Node.js (data nodeintegration, like Electron apps) keep windows (with data allowpopups)
 		            void(int level, string message, int line, string source) onConsoleMessage = null // Called for each message of the page's console: level 0 to 3 (verbose, info, warning, error), the source's url and line
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
@@ -934,6 +935,7 @@ global static class html
 		element.onMessage = onMessage
 		element.onContextMenu = onContextMenu
 		element.onNewPage = onNewPage
+		element.onOpenInNewTab = onOpenInNewTab
 		element.onConsoleMessage = onConsoleMessage
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
@@ -968,6 +970,11 @@ global static class html
 			element.on "context-menu"
 				if element.onContextMenu != null
 					element.onContextMenu(event.params)
+			element.on "dom-ready"
+				if element.onOpenInNewTab != null then element.routeNewTabsToElement
+			element.on "open-in-new-tab"
+				if element.onOpenInNewTab != null
+					element.onOpenInNewTab(event.url, event.inBackground)
 			element.on "console-message"
 				if element.onConsoleMessage != null
 					element.onConsoleMessage(event.level, event.message, event.line, event.sourceId)
