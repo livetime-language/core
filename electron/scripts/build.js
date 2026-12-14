@@ -1,5 +1,5 @@
 // Builds the Electron app of the project in the current folder
-// Usage: node lib/core/electron/scripts/build.js <darwin|win32|linux> <arm64|x64> [--option=value ...]
+// Usage: node lib/core/electron/scripts/build.js [darwin|win32|linux] [arm64|x64] [--option=value ...] (default: this computer's system and architecture)
 //   --debug          fast build for testing in build/debug (see below)
 //   --name           app name (default: name in the package.json of the source folder)
 //   --version        app version (default: version in the package.json of the source folder)
@@ -24,19 +24,22 @@
 // Debug builds keep source maps, skip the hardened runtime, timestamps and notarization, and sign with the same identity every time,
 // so macOS keeps the permissions and keychain access of the app. Built for this computer, they link the node_modules of the project instead of installing them,
 // and when only the app files changed since the last debug build, they just replace those and reseal the bundle.
+// Windows doesn't let the files of a running app be deleted or overwritten (its exe, DLLs and .pak files), but renamed: so a debug build of this computer
+// can replace the app while it runs (e.g. when the app builds itself), it packages into a folder next to the app and moves the files in, those in use
+// renamed to *.old, which the next build deletes. The running app keeps its code until it restarts.
 const {execSync} = require("child_process"), fs = require("fs"), os = require("os"), path = require("path"), {createHash} = require("crypto"), {pathToFileURL} = require("url")
 // The thread pool (4 threads by default, sized when it is first used) compresses the AppImage of Linux builds: one thread per core
 process.env.UV_THREADPOOL_SIZE ??= String(os.availableParallelism())
-const [platform, arch] = process.argv.slice(2), options = {}
-for(const arg of process.argv.slice(4)) { const [, key, value = true] = arg.match(/^--(\w+)(?:=(.*))?$/s) ?? []; if(key) options[key] = value }
-if(!["darwin", "win32", "linux"].includes(platform) || !["arm64", "x64"].includes(arch)) throw new Error("Usage: node build.js <darwin|win32|linux> <arm64|x64> [--option=value ...]")
+const [platform = process.platform, arch = process.arch] = process.argv.slice(2).filter(arg => !arg.startsWith("--")), options = {}
+for(const arg of process.argv.slice(2)) { const [, key, value = true] = arg.match(/^--(\w+)(?:=(.*))?$/s) ?? []; if(key) options[key] = value }
+if(!["darwin", "win32", "linux"].includes(platform) || !["arm64", "x64"].includes(arch)) throw new Error("Usage: node build.js [darwin|win32|linux] [arm64|x64] [--option=value ...]")
 const run = command => execSync(command, {stdio:"inherit"})
 const targets = fs.existsSync(".livetime/targets.lc") ? fs.readFileSync(".livetime/targets.lc", "utf8") : ""
 const target = key => targets.match(new RegExp(`^\\s*${key}:\\s*(.+?)\\s*$`, "m"))?.[1]
 const resolve = id => require.resolve(id, {paths:[process.cwd()]})
 const debug = options.debug, mac = platform == "darwin" && process.platform == "darwin", identity = mac && options.identity
 const source = options.source ?? target("OutputPath") ?? "dist", out = options.out ?? (debug ? "build/debug" : "build/release")
-const linkModules = debug && platform == process.platform && arch == process.arch
+const linkModules = debug && platform == process.platform && arch == process.arch, replaceRunning = linkModules && platform == "win32"
 
 ;(async () => {
 	if(targets) run("livetime build")
@@ -50,9 +53,10 @@ const linkModules = debug && platform == process.platform && arch == process.arc
 	const appDir = `${out}/${name}-${platform}-${arch}`, bundle = `${appDir}/${name}.app`, resources = platform == "darwin" ? `${bundle}/Contents/Resources/app` : `${appDir}/resources/app`
 	const sign = deep => run(`codesign --force${deep ? " --deep" : ""} --sign "${identity || "-"}" --timestamp=none "${bundle}"`)
 
+	const removeAppFiles = () => { for(const file of fs.existsSync(resources) ? fs.readdirSync(resources) : []) if(file != "node_modules") fs.rmSync(`${resources}/${file}`, {recursive:true}) }
 	const stampFile = appDir + ".stamp", stamp = createHash("sha1").update(JSON.stringify([options, app, lock, electronVersion, linkModules, fs.statSync(icon).mtimeMs])).digest("hex")
 	if(debug && fs.existsSync(resources) && fs.existsSync(stampFile) && fs.readFileSync(stampFile, "utf8") == stamp) {
-		for(const file of fs.readdirSync(resources)) if(file != "node_modules") fs.rmSync(`${resources}/${file}`, {recursive:true})
+		removeAppFiles()
 		fs.cpSync(source, resources, {recursive:true})
 		fs.writeFileSync(resources + "/package.json", JSON.stringify(app, null, "\t"))
 		if(mac) sign(false)
@@ -71,7 +75,8 @@ const linkModules = debug && platform == process.platform && arch == process.arc
 	const {packager} = await import(pathToFileURL(resolve("@electron/packager")))
 	// Without asar, so executables of npm packages (e.g. claude, codex) can be spawned. Without pruning, which would remove peer dependencies
 	// that packages import (e.g. zod, which the Claude Agent SDK imports) and must not touch the linked node_modules of the project
-	await packager({dir:source, out, name, platform, arch, overwrite:true, asar:false, prune:false, ignore:debug ? [] : [/\.map$/], icon:temp + "/icon",
+	const packageOut = replaceRunning ? out + "/next" : out
+	await packager({dir:source, out:packageOut, name, platform, arch, overwrite:true, asar:false, prune:false, ignore:debug ? [] : [/\.map$/], icon:temp + "/icon",
 		executableName:platform == "linux" ? packageName : undefined,
 		electronVersion, appVersion:version, buildVersion:version, appBundleId:options.appId, appCategoryType:options.category, appCopyright:options.copyright,
 		afterCopy:[({buildPath}) => {
@@ -92,6 +97,25 @@ const linkModules = debug && platform == process.platform && arch == process.arc
 			"com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory", "com.apple.security.cs.disable-executable-page-protection",
 			"com.apple.security.cs.allow-dyld-environment-variables", "com.apple.security.cs.disable-library-validation", "com.apple.security.device.audio-input"]} : {}}})
 	fs.rmSync(temp, {recursive:true})
+	if(replaceRunning) {
+		for(const file of fs.globSync(`${appDir}/{,*/}*.old`)) try { fs.rmSync(file) } catch {}
+		removeAppFiles()
+		const moveInto = (from, to) => {
+			fs.mkdirSync(to, {recursive:true})
+			for(const entry of fs.readdirSync(from, {withFileTypes:true})) {
+				const next = `${from}/${entry.name}`, current = `${to}/${entry.name}`, existing = fs.lstatSync(current, {throwIfNoEntry:false})
+				// The link to node_modules stays (unlink removes a junction, never what it links to)
+				if(existing?.isSymbolicLink()) fs.unlinkSync(next)
+				else if(existing?.isDirectory() && entry.isDirectory()) moveInto(next, current)
+				else {
+					if(existing) try { fs.rmSync(current, {recursive:true}) } catch { fs.renameSync(current, `${current}.${Date.now()}.old`) }
+					fs.renameSync(next, current)
+				}
+			}
+		}
+		moveInto(`${packageOut}/${name}-${platform}-${arch}`, appDir)
+		fs.rmSync(packageOut, {recursive:true})
+	}
 
 	// Packaging changes Info.plist, which breaks the signature: debug builds and builds without an identity are signed here, so macOS launches the app
 	if(mac && (debug || !identity)) sign(true)
