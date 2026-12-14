@@ -143,7 +143,7 @@ class Touch
 unit html
 	KeyListener[] keyDownListeners
 	KeyboardShortcut[string] keyboardShortcuts	// By accelerator as normalizeAccelerator writes it
-	dynamic pressedShortcut = null	// The shortcut with a release whose key is down: {shortcut, code, cancelled}
+	dynamic pressedShortcut = null	// The shortcut with a release whose key is down: {shortcut, code, isModifierAlone (its key is a modifier, e.g. Right Alt), cancelled}
 	void() defaultButtonToTriggerWithEnterKey = null
 		
 	js void initGlobalEventHandlers
@@ -163,23 +163,19 @@ unit html
 			// A modifier key alone is named after its side ("rightalt"), whatever else is held (AltGr is Ctrl and Right Alt on Windows).
 			// It types nothing, so it is also handled while editing text, and keeps its default action for the keys that follow
 			const side = /^(Alt|Control|Shift|Meta)(Left|Right)$/.exec(ev.code);
-			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard). Not the
-			// Left Ctrl keydown Windows sends before each keydown of AltGr (Right Alt), also before its repeats
+			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard). While a
+			// modifier alone is held, other modifiers don't count (neither here nor their keyup): Windows and keyboard remappers send them
+			// (Windows sends Left Ctrl with each keydown of AltGr, AutoHotkey's "LCtrl::LAlt" turns it into Left Ctrl up and Left Alt down)
 			const pressed = html.pressedShortcut;
-			const isAltGrControl = ev.code == "ControlLeft" && pressed?.code == "AltRight";
-			if(pressed && ev.code != pressed.code && !isAltGrControl) pressed.cancelled = true;
+			if(pressed && ev.code != pressed.code && !(side && pressed.isModifierAlone)) pressed.cancelled = true;
 			if(side || !editingText || ev.ctrlKey || ev.altKey || ev.metaKey || /^(F\d+|Escape)$/.test(key)) {
 				const shortcut = html.keyboardShortcuts.get(side ? side[2].toLowerCase() + {Alt:"alt", Control:"ctrl", Shift:"shift", Meta:"meta"}[side[1]] : html.pressedAccelerator(ev));
 				if(shortcut && (shortcut.whileEditingText || !editingText) && (!shortcut.isActive || shortcut.isActive.invoke())) {
-					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count. Chromium marks
-					// a keydown as a repeat only if the keydown before it had the same key, so the repeats of AltGr, which alternate with
-					// Left Ctrl, aren't marked. A modifier that goes down again is held, as each keyup of a modifier ends the press (keys
-					// other than modifiers that are released while Cmd is held on a Mac send no keyup: they are pressed again)
-					const isRepeat = ev.repeat || side && ev.code == pressed?.code;
+					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count
 					if(!shortcut.release) shortcut.do.invoke()
-					else if(!isRepeat) {
+					else if(!ev.repeat) {
 						html.releaseShortcut(true)
-						html.pressedShortcut = {shortcut, code:ev.code, cancelled:false}
+						html.pressedShortcut = {shortcut, code:ev.code, isModifierAlone:!!side, cancelled:false}
 						shortcut.do.invoke()
 					}
 					if(side) return;
@@ -210,10 +206,11 @@ unit html
 			if(type == "pointerdown") shortcut.do.invoke();
 		}, true);
 
-		// The key of a held shortcut or a modifier went up (on a Mac, keys that are released while Cmd is held send no keyup)
+		// The key of a held shortcut went up, or a modifier unless the shortcut is a modifier alone (see the combination above): on a Mac,
+		// keys that are released while Cmd is held send no keyup, a modifier always does
 		document.onkeyup = ev => {
 			const pressed = html.pressedShortcut;
-			if(!pressed || ev.code != pressed.code && !/^(Alt|Control|Shift|Meta)/.test(ev.code)) return;
+			if(!pressed || ev.code != pressed.code && (pressed.isModifierAlone || !/^(Alt|Control|Shift|Meta)/.test(ev.code))) return;
 			html.releaseShortcut(pressed.cancelled);
 			if(!pressed.cancelled) ev.preventDefault();
 		}
