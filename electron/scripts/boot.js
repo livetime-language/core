@@ -36,6 +36,46 @@ for(let instance = 2; ; instance++) {
 const BrowserWindow = require('electron').BrowserWindow;
 var mainWindow = null;
 
+// The Copilot key of Windows keyboards sends Shift+Win+F23, which Windows takes before any window gets it: it opens the Copilot app or
+// Search. html.onKeyboardShortcut "CopilotKey" calls this with true, html.removeKeyboardShortcut with false. While it is on, a low-level
+// keyboard hook takes F23 pressed with Win from Windows while a window of the app is in front and sends it to the window's page. The hook
+// runs on this thread: while the thread is busy, the keys of the whole system wait, and Windows removes a hook that takes too long
+global.interceptCopilotKey = intercept => {
+	global.isCopilotKeyIntercepted = intercept;
+	if(process.platform != "win32" || global.copilotKeyHook) return;
+	const koffi = require('koffi'), user32 = koffi.load('user32.dll'), kernel32 = koffi.load('kernel32.dll');
+	const KeyboardHook = koffi.proto('intptr __stdcall KeyboardHook(int code, uintptr message, void *keyInfo)');
+	const SetWindowsHookExW = user32.func('void * __stdcall SetWindowsHookExW(int type, KeyboardHook *hook, void *module, uint32 thread)');
+	const CallNextHookEx = user32.func('intptr __stdcall CallNextHookEx(void *hook, int code, uintptr message, void *keyInfo)');
+	const GetAsyncKeyState = user32.func('int16 __stdcall GetAsyncKeyState(int key)');
+	const keybd_event = user32.func('void __stdcall keybd_event(uint8 key, uint8 scanCode, uint32 flags, uintptr extraInfo)');
+	const GetModuleHandleW = kernel32.func('void * __stdcall GetModuleHandleW(void *name)');
+	const isKeyDown = key => GetAsyncKeyState(key) < 0;
+	const modifierKeys = [{key:0x10, name:'shift'}, {key:0x11, name:'control'}, {key:0x12, name:'alt'}];	// VK_SHIFT, VK_CONTROL, VK_MENU
+	let isPressTaken = false;	// F23 went down with Win and went to the page: its repeats and its keyup go there too
+	const takeCopilotKey = (code, message, keyInfo) => {
+		// The key's virtual-key code is the first field of KBDLLHOOKSTRUCT. 0x86: F23. 0x5B, 0x5C: the left and right Win key
+		if(code < 0 || koffi.decode(keyInfo, 'uint32') != 0x86) return CallNextHookEx(null, code, message, keyInfo);
+		const isUp = message == 0x101 || message == 0x105;	// WM_KEYUP, WM_SYSKEYUP
+		const window = BrowserWindow.getFocusedWindow(), isRepeat = isPressTaken && !isUp;
+		isPressTaken = !!window && (isPressTaken || !isUp && global.isCopilotKeyIntercepted && (isKeyDown(0x5B) || isKeyDown(0x5C)));
+		if(!isPressTaken) return CallNextHookEx(null, code, message, keyInfo);
+		// While the key is held, Windows repeats its keydown: the page gets these as repeats (KeyboardEvent.repeat), so a shortcut with a
+		// release isn't pressed again
+		const modifiers = [...modifierKeys.filter(modifier => isKeyDown(modifier.key)).map(modifier => modifier.name), 'meta', ...(isRepeat ? ['isAutoRepeat'] : [])];
+		window.webContents.sendInputEvent({type:isUp ? 'keyUp' : 'keyDown', keyCode:'F23', modifiers});
+		if(isUp) {
+			isPressTaken = false;
+			// Windows opens the Start menu when Win goes up and no other key went down since Win did: an unassigned key (0xE8, AutoHotkey's
+			// "menu mask key") goes down and up. After the page got F23's keyup: a key during the press would cancel the shortcut's hold
+			keybd_event(0xE8, 0, 0, 0);
+			keybd_event(0xE8, 0, 2, 0);	// 2: KEYEVENTF_KEYUP
+		}
+		return 1;
+	};
+	global.copilotKeyHook = SetWindowsHookExW(13, koffi.register(takeCopilotKey, koffi.pointer(KeyboardHook)), GetModuleHandleW(null), 0);	// 13: WH_KEYBOARD_LL
+};
+
 // Quit when all windows are closed.
 app.on('window-all-closed', function() {
 	app.quit();
