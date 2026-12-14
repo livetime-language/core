@@ -1002,6 +1002,7 @@ global static class html
 	global titleBar: expand Attributes attributes = {}	// The attributes of the HTML element
 	                 expand Style style = {}	// The css style of the HTML element
 	                 void() children = null	// The children of the HTML element
+	                 void() windowButtons = null	// Draws the buttons Minimize, Maximize and Close in the app's style instead of the default ones
 	                 SourceCodeLocation location
 		bool drawsWindowControls = system.isElectron and not system.isWebview and not system.hasNativeTitleBar and not system.isFullScreen
 		attributes.movesWindow = true
@@ -1011,15 +1012,19 @@ global static class html
 			// Where the traffic lights end: the window controls overlay of Electron tells it (titleBarOverlay of boot.js), 84 is where they end without it (titleBarStyle "hiddenInset")
 			if drawsWindowControls and system.os == "macOS" then div width:"env(titlebar-area-x, 84px)", flexShrink:0
 			children()
+			// At the right end, also when the children don't fill the bar
 			if drawsWindowControls and system.os != "macOS"
-				for icon in [minimizeWindowIcon, system.isMaximized ? restoreWindowIcon : maximizeWindowIcon, closeWindowIcon]
-					div text:icon, title:icon == minimizeWindowIcon ? "Minimize" : icon == closeWindowIcon ? "Close" : system.isMaximized ? "Restore" : "Maximize", width:46, alignSelf:stretch, flexShrink:0,
-						display:flex, alignItems:center, justifyContent:center, transition:"background-color 100ms",
-						styleWhenHovering:icon == closeWindowIcon ? {backgroundColor:#e81123, color:white} : {backgroundColor:#80808028},
-						onClick:
-							if icon == minimizeWindowIcon then system.minimizeWindow
-							else if icon == closeWindowIcon then system.closeWindow
-							else system.toggleMaximizedWindow
+				div display:flex, alignItems:center, alignSelf:stretch, flexShrink:0, marginLeft:auto
+					if windowButtons != null then windowButtons()
+					else
+						for icon in [minimizeWindowIcon, system.isMaximized ? restoreWindowIcon : maximizeWindowIcon, closeWindowIcon]
+							div text:icon, title:icon == minimizeWindowIcon ? "Minimize" : icon == closeWindowIcon ? "Close" : system.isMaximized ? "Restore" : "Maximize", width:46, alignSelf:stretch,
+								display:flex, alignItems:center, justifyContent:center, transition:"background-color 100ms",
+								styleWhenHovering:icon == closeWindowIcon ? {backgroundColor:#e81123, color:white} : {backgroundColor:#80808028},
+								onClick:
+									if icon == minimizeWindowIcon then system.minimizeWindow
+									else if icon == closeWindowIcon then system.closeWindow
+									else system.toggleMaximizedWindow
 
 	const minimizeWindowIcon = "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"><path d=\"M0 5.5h10\" stroke=\"currentColor\"/></svg>"
 	const maximizeWindowIcon = "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"><rect x=\".5\" y=\".5\" width=\"9\" height=\"9\" fill=\"none\" stroke=\"currentColor\"/></svg>"
