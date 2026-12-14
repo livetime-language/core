@@ -40,6 +40,13 @@ require('electron').crashReporter.start({uploadToServer:false});
 const BrowserWindow = require('electron').BrowserWindow;
 var mainWindow = null;
 
+// The options the page saves for the next window (system.saveWindowOptions), in the data folder all instances share, with their defaults:
+// nativeTitleBar (Windows and Linux: the system's title bar and menu bar instead of the page's html.titleBar)
+const windowOptionsFile = userData + "/window.json";
+global.windowOptions = {nativeTitleBar:true};
+try { Object.assign(global.windowOptions, JSON.parse(fs.readFileSync(windowOptionsFile, "utf8"))) } catch {}
+global.saveWindowOptions = options => { global.windowOptions = options; fs.writeFileSync(windowOptionsFile, JSON.stringify(options)) };
+
 // The Copilot key of Windows keyboards sends Shift+Win+F23, which Windows takes before any window gets it: it opens the Copilot app or
 // Search. html.onKeyboardShortcut "CopilotKey" calls this with true, html.removeKeyboardShortcut with false. While it is on, a low-level
 // keyboard hook takes F23 pressed with Win from Windows while a window of the app is in front and sends it to the window's page. The hook
@@ -210,13 +217,15 @@ app.on('window-all-closed', function() {
 });
 
 app.on('ready', function() {
-		mainWindow = new BrowserWindow({
+	const titleBarStyle = isDebug ? "default" : process.platform == "darwin" ? "hiddenInset" : global.windowOptions.nativeTitleBar ? "default" : "hidden";
+	global.windowHasNativeTitleBar = titleBarStyle == "default";	// For the page (system.readWindowState)
+	mainWindow = new BrowserWindow({
 		width:	780,
 		height:	585,
 		icon:	__dirname + '/icon-v1.png',
 		acceptFirstMouse:	true,
 		show:	!inBackground,
-		titleBarStyle:	isDebug ? "default" : "hiddenInset",
+		titleBarStyle:	titleBarStyle,
 		webPreferences: { 
 			nodeIntegration:	true,
 			nodeIntegrationInWorker:	true,
