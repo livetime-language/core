@@ -10,7 +10,8 @@ const inBackground = process.argv.includes("background");	// For tests: the wind
 const urlArgument = process.argv.find(arg => /^(https?|file):\/\//.test(arg));
 
 // Node.js packages that run in the renderer (e.g. the Claude Agent SDK) need SharedArrayBuffer, which browsers only offer to cross-origin isolated pages
-app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+// DocumentPolicyIncludeJSCallStacksInCrashReports: the log of a hung page gets its JavaScript call stack (handleFailuresOfPage)
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,DocumentPolicyIncludeJSCallStacksInCrashReports');
 if(isDebug) app.commandLine.appendSwitch('remote-debugging-port', '5198');
 if(inBackground) app.dock?.hide();	// No Dock icon on macOS
 
@@ -32,6 +33,9 @@ for(let instance = 2; ; instance++) {
 	app.setPath('userData', `${userData} ${instance}`);
 	app.setPath('sessionData', `${userData} ${instance}`);
 }
+// Native crashes of the app's processes leave a minidump in "Crashpad" of the app's data, never uploaded
+app.setPath('crashDumps', require('path').join(app.getPath('userData'), "Crashpad"));
+require('electron').crashReporter.start({uploadToServer:false});
 
 const BrowserWindow = require('electron').BrowserWindow;
 var mainWindow = null;
@@ -76,6 +80,130 @@ global.interceptCopilotKey = intercept => {
 	global.copilotKeyHook = SetWindowsHookExW(13, koffi.register(takeCopilotKey, koffi.pointer(KeyboardHook)), GetModuleHandleW(null), 0);	// 13: WH_KEYBOARD_LL
 };
 
+// The page's process can end (a crash, out of memory, killed by the system), fail to load or hang while the main process with the window
+// and its native menu runs on: the window would stay white or frozen without a word. A page that ended loads again at once and a dialog
+// says why; one that ends again within 10 s of that (e.g. at every start) and one that fails to load get an error page with a Reload
+// button instead, so it never reloads in a loop. A page that hangs gets the choice to wait or reload. Tests ("background") get no dialogs.
+// Each of these goes into "crashes.log" in the app's data with what tells its cause: the last 200 lines of the page's console (with its
+// uncaught errors, collected here, so they outlast the page), the memory of the page's process every 30 s of the last 5 minutes and, of a
+// hang, the JavaScript call stack. Collecting costs the main process an array entry per console line and one getAppMetrics every 30 s
+const descriptionsOfPageEndings = {crashed:"crashed", oom:"ran out of memory", killed:"was ended by the system", "launch-failed":"could not be started",
+	"integrity-failure":"failed the code integrity check", "abnormal-exit":"ended unexpectedly", "memory-eviction":"was ended to free memory"};
+function handleFailuresOfPage(window) {
+	const {dialog, ipcMain, shell} = require('electron'), os = require('os'), webContents = window.webContents;
+	const logPath = require('path').join(app.getPath('userData'), "crashes.log");
+	let pageUrl = "", lastAutomaticReload = 0, isQuitting = false, isReloadingHungPage = false, hungPageDialog = null;
+	// Quitting, logging off and shutting down (Windows) may end the page's process before the window: no reload, no dialog that holds them up
+	app.on('before-quit', () => isQuitting = true);
+	window.on('session-end', () => isQuitting = true);
+	// The last page the window started to load other than the error page: the one to load again
+	webContents.on('did-start-navigation', ({url, isMainFrame, isSameDocument}) => {
+		if(isMainFrame && !isSameDocument && !url.startsWith("data:")) pageUrl = url;
+	});
+	const loadPage = url => webContents.loadURL(url).catch(() => {});	// A failure shows through did-fail-load
+
+	// Ring buffers: count is the number of entries ever added, the oldest one is at count % capacity once they are full
+	const consoleLines = [], memorySamples = [];
+	let consoleLineCount = 0, memorySampleCount = 0;
+	const oldestFirst = (entries, count) => [...entries.slice(count % entries.length), ...entries.slice(0, count % entries.length)];
+	webContents.on('console-message', ({level, message, sourceId, lineNumber}) => consoleLines[consoleLineCount++ % 200] = [Date.now(), level, message, sourceId, lineNumber]);
+	const sampleMemory = () => {
+		const pid = webContents.getOSProcessId(), metric = pid && app.getAppMetrics().find(metric => metric.pid == pid);
+		if(metric) memorySamples[memorySampleCount++ % 10] = [Date.now(), metric.memory];
+	};
+	const memoryTimer = setInterval(sampleMemory, 30000);
+	window.on('closed', () => clearInterval(memoryTimer));
+	const appendToCrashLog = (title, callStack) => {
+		const formatTime = milliseconds => new Date(milliseconds).toISOString();
+		const text = [`${formatTime(Date.now())} ${title}`, `Page: ${pageUrl}`,
+			`${app.getName()} ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform} ${process.arch} ${os.release()}, ${Math.round(os.freemem()/2**20)} of ${Math.round(os.totalmem()/2**20)} MB free`,
+			...callStack ? ["JavaScript call stack:", callStack] : [],
+			"Memory of the page's process (KB):", ...oldestFirst(memorySamples, memorySampleCount).map(([sampled, memory]) => `${formatTime(sampled)} ${JSON.stringify(memory)}`),
+			"Last lines of the page's console:", ...oldestFirst(consoleLines, consoleLineCount).map(([logged, level, message, sourceId, lineNumber]) =>
+				`${formatTime(logged)} ${level} ${message.slice(0, 4000)}${sourceId ? ` (${sourceId}:${lineNumber})` : ""}`)].join("\n");
+		console.error(text);
+		try {
+			if(fs.statSync(logPath, {throwIfNoEntry:false})?.size > 4e6) fs.renameSync(logPath, logPath.replace(/\.log$/, ".old.log"));
+			fs.appendFileSync(logPath, text + "\n\n");
+		} catch(error) { console.error(error) }
+	};
+
+	// The JavaScript that runs in a hung page: Chromium interrupts it for collectJavaScriptCallStack only with the feature
+	// DocumentPolicyIncludeJSCallStacksInCrashReports (enable-features above) and in pages with the header Document-Policy, which main
+	// frames of the window's session get here. The filter of types keeps all other requests from calling into this process
+	webContents.session.webRequest.onHeadersReceived({urls:["<all_urls>"], types:["mainFrame"]}, ({responseHeaders}, callback) =>
+		callback({responseHeaders:{...responseHeaders, "Document-Policy":["include-js-call-stacks-in-crash-reports"]}}));
+	const collectCallStack = async () => {
+		try {
+			const callStack = await Promise.race([webContents.mainFrame.collectJavaScriptCallStack(), new Promise(resolve => setTimeout(resolve, 5000, "(none within 5 s)"))]);
+			return callStack?.replace(/^\s*\n/, "").trimEnd() || "(not available)";	// It starts with an empty line
+		} catch(error) { return `(${error.message})` }
+	};
+
+	const showError = async message => {
+		if(inBackground) return;
+		const {response} = await dialog.showMessageBox(window, {type:"error", message, detail:`Its log: ${logPath}`, buttons:["OK", "Show Log"], defaultId:0}).catch(() => ({response:0}));
+		if(response == 1) shell.showItemInFolder(logPath);
+	};
+	// The error page has Node.js like the app's page (webPreferences): its buttons send to ipcMain. Its top moves the window, which may have no title bar
+	const showErrorPage = message => {
+		const escapeHtml = text => text.replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
+		const drawButton = (label, channel) => `<button style="font:inherit; padding:6px 16px" onclick="require('electron').ipcRenderer.send('${channel}')">${label}</button>`;
+		loadPage("data:text/html;charset=utf-8," + encodeURIComponent(`<!DOCTYPE html><title>${escapeHtml(app.getName())}</title>
+			<body style="margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font:14px system-ui, sans-serif; color-scheme:light dark">
+			<div style="position:fixed; top:0; left:0; right:0; height:40px; -webkit-app-region:drag"></div>
+			<div style="max-width:520px; padding:24px"><h2 style="margin:0 0 8px; font-weight:600">The app's page stopped</h2>
+			<p style="margin:0 0 8px; opacity:.7">${escapeHtml(message)}</p>
+			<p style="margin:0 0 20px; opacity:.7; overflow-wrap:anywhere">Its log: ${escapeHtml(logPath)}</p>
+			<div style="display:flex; gap:8px">${drawButton("Reload", "errorPage.reload")}${drawButton("Show Log", "errorPage.showLog")}${drawButton("Quit", "errorPage.quit")}</div></div>`));
+	};
+	ipcMain.on('errorPage.reload', event => event.sender == webContents && loadPage(pageUrl));
+	ipcMain.on('errorPage.showLog', event => event.sender == webContents && shell.showItemInFolder(logPath));
+	ipcMain.on('errorPage.quit', event => event.sender == webContents && app.quit());
+
+	webContents.on('render-process-gone', (event, {reason, exitCode}) => {
+		hungPageDialog?.abort();
+		if(reason == "clean-exit" || isQuitting || window.isDestroyed()) return;
+		if(isReloadingHungPage) {
+			isReloadingHungPage = false;
+			return loadPage(pageUrl);
+		}
+		const isAgain = Date.now() - lastAutomaticReload < 10000;
+		// Windows' exit codes are NTSTATUS values, known by their hex form (0xc0000005: access violation)
+		const message = `The app's page ${descriptionsOfPageEndings[reason] ?? reason} (exit code ${exitCode}${process.platform == "win32" ? `, 0x${(exitCode >>> 0).toString(16)}` : ""})${isAgain ? " again right after it was reloaded" : ""}`;
+		appendToCrashLog(message);
+		if(isAgain) return showErrorPage(message + ".");
+		lastAutomaticReload = Date.now();
+		loadPage(pageUrl);
+		showError(`${message} and was reloaded.`);
+	});
+	webContents.on('did-fail-load', (event, errorCode, errorDescription, url, isMainFrame) => {
+		if(!isMainFrame || errorCode == -3 || isQuitting) return;	// -3: aborted, e.g. by another load
+		const message = `${url} could not be loaded: ${errorDescription} (${errorCode}).`;
+		appendToCrashLog(message);
+		showErrorPage(message);
+	});
+	window.on('unresponsive', async () => {
+		sampleMemory();
+		collectCallStack().then(callStack => appendToCrashLog("The app's page isn't responding", callStack));
+		if(inBackground || hungPageDialog) return;
+		hungPageDialog = new AbortController();
+		const {response} = await dialog.showMessageBox(window, {type:"warning", message:"The app's page isn't responding", buttons:["Wait", "Reload"], cancelId:0, defaultId:0,
+			detail:`It may still be busy. Reloading it stops what it is doing, also its agents and terminals.\nIts log: ${logPath}`, signal:hungPageDialog.signal}).catch(() => ({response:0}));
+		hungPageDialog = null;
+		if(response == 1 && !window.isDestroyed()) {
+			isReloadingHungPage = true;	// Its render-process-gone loads the page again without a dialog
+			webContents.forcefullyCrashRenderer();
+		}
+	});
+	window.on('responsive', () => hungPageDialog?.abort());	// Closes the dialog like Wait
+	// Something dropped on the window that no element takes (a link, a file) would replace the app's page
+	webContents.on('will-navigate', (event, url) => {
+		const withoutQueryAndHash = url => url.replace(/[?#].*/, "");
+		if(withoutQueryAndHash(url) != withoutQueryAndHash(webContents.getURL())) event.preventDefault();
+	});
+}
+
 // Quit when all windows are closed.
 app.on('window-all-closed', function() {
 	app.quit();
@@ -117,6 +245,7 @@ app.on('ready', function() {
 		if(devices.length) callback(devices[0].deviceId);
 	});
 
+	handleFailuresOfPage(mainWindow);
 	if(urlArgument)	{mainWindow.loadURL(urlArgument);}
 	else	{mainWindow.loadURL('file://' + __dirname + '/index.html');  mainWindow.setFullScreen(false); }
 
