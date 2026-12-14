@@ -29,11 +29,16 @@ immutable Bytes
 	inline js Bytes slice: int start, int end
 		this.slice(start, end)
 
-	// A url of the bytes, e.g. for an image element (svg images need their type "image/svg+xml")
+	// A url of the bytes, e.g. for an image element (svg images need their type "image/svg+xml"). They stay in memory until the page closes
+	// or storage.revokeObjectUrl frees them
 	inline js string objectUrl: string mimeType = ""
 		URL.createObjectURL(new Blob([this], {type: mimeType}))
 
 transient storage
+	// Frees the bytes of a url of objectUrl, once nothing loads it anymore
+	inline js void revokeObjectUrl: string url
+		URL.revokeObjectURL(url)
+
 	private dynamic basePathOrHandle = ""
 	private dynamic systemPaths = {}	// Resolved Home and UserData paths by BasePathType
 	private dynamic lastUnfinishedWriteByFile = {}	// The Promise of the last write of each file that isn't done yet, by base path type and path

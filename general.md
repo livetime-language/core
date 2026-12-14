@@ -59,6 +59,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - An object literal can't continue on the next line: set the other fields afterwards.
 - `a or b` of numbers is a `bool` (`(counts[key] or 0) != n` doesn't compile): write `a ? a : b`. Strings and `dynamic` values keep JavaScript's `||`.
 - Functions that call themselves need a return type.
+- A `catch` whose body is only a comment doesn't compile (the error lists the overloads of `try`): give it a statement.
 - A parameter named like a CSS property (`icon`) is passed as that style in shorthand (`div icon`): use another name.
 - An argument whose last name equals a parameter's name is passed as that parameter (`textIn(selection.to, p)` passes `to`): use labels.
 - `row`, `column`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.

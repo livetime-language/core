@@ -444,7 +444,9 @@ DatabaseTable<T>
 
 	// Sends an update of an item after the earlier updates of this item are done (at once in a batch, which must get it
 	// before it is sent) and returns the record of the server (null in a batch). With create, the update creates the item
-	// with this id: its updates wait for it
+	// with this id: its updates wait for it. While the server can't be reached (e.g. it restarts), the update waits and is
+	// sent again: it stays unfinished, so the fetch after the reconnect doesn't bring back the old values of its fields. A
+	// modifier of a number ("count+") whose request reached the server without an answer reaching the client is applied twice
 	private js async dynamic sendAfterEarlierUpdates: string id
 		                                             dynamic update
 		                                             bool create = false
@@ -452,7 +454,14 @@ DatabaseTable<T>
 		if (backend.pocketbaseOrBatch != backend.pocketbase) return create ? collection.create(update) : collection.update(id, update);
 		const unfinishedUpdates = this.unfinishedUpdatesById[id] ??= [];
 		const previousRequest = unfinishedUpdates.at(-1)?.request;
-		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return create ? collection.create(update, {requestKey:null}) : collection.update(id, update, {requestKey:null}); })()};
+		const thisUpdate = {update, request: (async () => {
+			try { await previousRequest; } catch (e) {}
+			for (;;) {
+				try { return await (create ? collection.create(update, {requestKey:null}) : collection.update(id, update, {requestKey:null})); }
+				catch (e) { if (!backend.isConnectionError(e)) throw e; }
+				await backend.connected;
+			}
+		})()};
 		unfinishedUpdates.push(thisUpdate);
 		try {
 			return await thisUpdate.request;
@@ -706,10 +715,20 @@ DatabaseTable<T>
 	async void update: T item
 		               dynamic update
 		dynamic dynamicItem = item
+		dynamic previous = {}
 		// Keys with a PocketBase modifier ("count+", "count-", "+tags") don't hold the final value, so don't copy them locally
 		forDynamic update
-			if not (key.startsWith("+") or key.endsWith("+") or key.endsWith("-")) then dynamicItem[key] = .
-		dynamic newRecord = await sendAfterEarlierUpdates(dynamicItem.id, update)
+			if not (key.startsWith("+") or key.endsWith("+") or key.endsWith("-"))
+				previous[key] = dynamicItem[key]
+				dynamicItem[key] = .
+		dynamic newRecord
+		try
+			newRecord = await sendAfterEarlierUpdates(dynamicItem.id, update)
+		catch
+			// The server rejected the update: its fields get their values back, unless they were changed since
+			forDynamic previous
+				if dynamicItem[key] == update[key] then dynamicItem[key] = .
+			throw error
 		// Copy the resolved values of modifier keys from the response (a batched update has no response, the local value stays stale until the next fetch)
 		if newRecord
 			forDynamic update
@@ -746,11 +765,18 @@ DatabaseTable<T>
 	async js void updateField: T item
 		                       string key
 					           dynamic value
+		const previous = item[key]
 		item[key] = value
 		if(!item.id) {
 			await this.add(item)
 		} else {
-			await this.sendAfterEarlierUpdates(item.id, {[key]:value})
+			try {
+				await this.sendAfterEarlierUpdates(item.id, {[key]:value})
+			} catch(e) {
+				// The server rejected it: the field gets its value back, unless it was changed since
+				if(item[key] === value) item[key] = previous
+				throw e
+			}
 		}
 
 	// ------------------------------------------------------- Subscribe -------------------------------------------------------
@@ -968,7 +994,7 @@ DatabaseTable<T>
 					model.container[model.key] = result[model.key];
 					// if(i < urls.length-1) html.refresh();
 				} catch(e) {
-					failedUrls.push(file)
+					failedUrls.push(urls[i])
 				}
 			}
 		} finally {
