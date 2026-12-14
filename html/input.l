@@ -247,8 +247,9 @@ unit html
 
 	// Calls do when the user presses the keys of an accelerator in the syntax of Electron, e.g. "CmdOrCtrl+Shift+P", "Alt+Left" or "F5"
 	// (https://www.electronjs.org/docs/latest/api/accelerator), a modifier key of one side alone ("RightAlt", "RightCmd", "LeftShift",
-	// "RightCtrl") or the back and forward buttons of the mouse ("MouseBack", "Alt+MouseForward"). CmdOrCtrl is Cmd on Apple devices and
-	// Ctrl everywhere else. Modifier keys alone and mouse buttons can't be accelerators of Electron's menus.
+	// "RightCtrl"), the back and forward buttons of the mouse ("MouseBack", "Alt+MouseForward") or the Copilot key of Windows keyboards
+	// ("CopilotButton", which sends Shift+Meta+F23). CmdOrCtrl is Cmd on Apple devices and Ctrl everywhere else. Modifier keys alone, mouse
+	// buttons and the Copilot key can't be accelerators of Electron's menus.
 	// While the user edits text, only accelerators with Ctrl, Alt or Cmd, function keys, Escape and modifier keys alone are handled: all
 	// other keys type. Register accelerators in app.start. An accelerator has one listener, the last one registered
 	onKeyboardShortcut: string accelerator
@@ -282,7 +283,7 @@ unit html
 		const names = {commandorcontrol:meta, cmdorctrl:meta, command:"meta", cmd:"meta", super:"meta", control:"ctrl", option:"alt", altgr:"alt",
 			return:"enter", esc:"escape", up:"arrowup", down:"arrowdown", left:"arrowleft", right:"arrowright", space:" ", plus:"+",
 			rightoption:"rightalt", leftoption:"leftalt", rightcommand:"rightmeta", leftcommand:"leftmeta", rightcmd:"rightmeta", leftcmd:"leftmeta",
-			rightsuper:"rightmeta", leftsuper:"leftmeta", rightcontrol:"rightctrl", leftcontrol:"leftctrl"};
+			rightsuper:"rightmeta", leftsuper:"leftmeta", rightcontrol:"rightctrl", leftcontrol:"leftctrl", copilotbutton:"shift+meta+f23"};
 		const parts = accelerator.toLowerCase().split("+").map(part => names[part.trim()] || part.trim());
 		const key = parts.pop();
 		return ["ctrl", "alt", "shift", "meta"].filter(modifier => parts.includes(modifier)).map(modifier => modifier + "+").join("") + key;
@@ -292,7 +293,7 @@ unit html
 		const apple = html.isAppleDevice();
 		const names = apple ? {commandorcontrol:"⌘", cmdorctrl:"⌘", command:"⌘", cmd:"⌘", super:"⌘", meta:"⌘", control:"⌃", ctrl:"⌃", alt:"⌥", option:"⌥", altgr:"⌥", shift:"⇧",
 			return:"↩", enter:"↩", esc:"⎋", escape:"⎋", backspace:"⌫", delete:"⌦", tab:"⇥", up:"↑", down:"↓", left:"←", right:"→", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward"}
-			: {commandorcontrol:"Ctrl", cmdorctrl:"Ctrl", command:"Meta", cmd:"Meta", super:"Meta", meta:"Meta", control:"Ctrl", ctrl:"Ctrl", alt:"Alt", option:"Alt", shift:"Shift", return:"Enter", esc:"Escape", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward"};
+			: {commandorcontrol:"Ctrl", cmdorctrl:"Ctrl", command:"Meta", cmd:"Meta", super:"Meta", meta:"Meta", control:"Ctrl", ctrl:"Ctrl", alt:"Alt", option:"Alt", shift:"Shift", return:"Enter", esc:"Escape", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward", copilotbutton:"Copilot"};
 		const name = part => {
 			const side = /^(left|right)(.+)$/i.exec(part)
 			return side && names[side[2].toLowerCase()] ? side[1][0].toUpperCase() + side[1].slice(1).toLowerCase() + " " + names[side[2].toLowerCase()] : names[part.toLowerCase()] || (part.length == 1 ? part.toUpperCase() : part)
