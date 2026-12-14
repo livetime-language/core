@@ -7,6 +7,18 @@ The "memory/" folder holds what agents need to know about the project (store mem
 # Fast, efficient, elegant code
 Write fast, efficient, elegant code. Keep code short, simple and easy to reason about.
 Avoid small, trivial functions. Avoid functions you only call once (unless there is a good reason).
+For constant values (the name, text or color of each value of an enum or key), prefer a list or dictionary of typed objects over functions with a `switch`: the values of a key stay together, a list keeps their order in one place, and code reads fields instead of calling a function per value. One object per line, without commas:
+```l
+Medal
+	string rank
+	string name
+	Color color
+const Medal[] medals = [
+	{rank:"gold",	name:"Gold medal",	color:#ffd700}
+	{rank:"silver",	name:"Silver medal",	color:#c0c0c0}
+]
+… medals.find(.rank == player.rank).name
+```
 
 # Descriptive naming
 Prefer long, descriptive names over short ones that don't convey fully what they do.
