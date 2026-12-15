@@ -291,6 +291,12 @@ global transient skipInit unit system
 	js void showItemInFolder: string path
 		require("electron").shell.showItemInFolder(path)
 
+	// Opens a file with the application the system registered for its type, a folder in its file manager, like a double click in Finder or
+	// File Explorer. Throws if the system can't open it. Electron only
+	js async void openWithDefaultApplication: string path
+		const error = await require("electron").shell.openPath(path)
+		if(error) throw new Error(error)
+
 	inline js void onBlur: void() do
 		window.onblur = do
 

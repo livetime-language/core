@@ -88,6 +88,7 @@ dynamic HTMLElement
 	inline js Rect getBoundingClientRect() this.getBoundingClientRect()
 		
 	native void(HtmlEvent ev) onclick
+	native void(HtmlEvent ev) ondblclick
 	native void(HtmlEvent ev) oncontextmenu
 	native void(PointerEvent ev) onpointerdown
 	native void(PointerEvent ev) onmousedown
@@ -216,6 +217,7 @@ importance:5 dynamic Attributes
 	bool movesWindow // Dragging the element moves the window (Electron windows without the system's title bar, see html.titleBar), except where the elements in it are that the user interacts with: those with a pointer handler, a tooltip or a hover style, fields, buttons and links
 
 	native void(HtmlEvent ev) onClick = null	// Execute this code when the user releases the left mouse button on the HTML element
+	native void(HtmlEvent ev) onDoubleClick = null	// Execute this code when the user clicks the HTML element twice in quick succession (after the onClick of both clicks)
 	native void(HtmlEvent ev) onRightClick = null	// Execute this code when the user releases the right mouse button on the HTML element
 	native void(PointerEvent ev) onPointerDown = null	// Execute this code when the user presses down the left mouse button on the HTML element
 	native void(PointerEvent ev) onMouseDown = null	// Execute this code when the user presses down a mouse button on the HTML element (also after a touch). Its preventDefault keeps the focus and the caret where they are

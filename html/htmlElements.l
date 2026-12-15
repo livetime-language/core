@@ -81,6 +81,7 @@ global static class html
 			if attributes.tabIndex then	element.set("tabindex", attributes.tabIndex.toString)
 			
 			if attributes.onClick != null then 	element.onclick = attributes.onClick
+			if attributes.onDoubleClick != null then	element.ondblclick = attributes.onDoubleClick
 			if attributes.onRightClick != null then	element.oncontextmenu = attributes.onRightClick
 			if attributes.onPointerDown != null then	element.onpointerdown = attributes.onPointerDown
 			if attributes.onMouseDown != null then	element.onmousedown = attributes.onMouseDown
@@ -119,7 +120,7 @@ global static class html
 		// The system takes these drags before the page gets the events (CSS app-region)
 		bool movesWindow = attributes?.movesWindow == true
 		if movesWindow or insideWindowMover
-			bool interactive = styleWhenHovering != null or ["input", "textarea", "select", "button", "a"].includes(tag) or (attributes != null and (attributes.onClick != null or attributes.onRightClick != null or attributes.onPointerDown != null or attributes.onMouseDown != null or attributes.title))
+			bool interactive = styleWhenHovering != null or ["input", "textarea", "select", "button", "a"].includes(tag) or (attributes != null and (attributes.onClick != null or attributes.onDoubleClick != null or attributes.onRightClick != null or attributes.onPointerDown != null or attributes.onMouseDown != null or attributes.title))
 			setAppRegion element, movesWindow ? "drag" : interactive ? "no-drag" : ""
 			if movesWindow then windowMoverDrawn = true
 
