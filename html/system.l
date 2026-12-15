@@ -287,9 +287,9 @@ global transient skipInit unit system
 		if(system.isElectron) require("electron").shell.openExternal(url)
 		else window.open(url, "_blank")
 		
-	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only
+	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only. File Explorer needs "\"
 	js void showItemInFolder: string path
-		require("electron").shell.showItemInFolder(path)
+		require("electron").shell.showItemInFolder(require("path").normalize(path))
 
 	// Opens a file with the application the system registered for its type, a folder in its file manager, like a double click in Finder or
 	// File Explorer. Throws if the system can't open it. Electron only
