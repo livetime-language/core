@@ -90,13 +90,15 @@ global.interceptCopilotKey = intercept => {
 // The page's process can end (a crash, out of memory, killed by the system), fail to load or hang while the main process with the window
 // and its native menu runs on: the window would stay white or frozen without a word. A page that ended loads again at once and a dialog
 // says why; one that ends again within 10 s of that (e.g. at every start) and one that fails to load get an error page with a Reload
-// button instead, so it never reloads in a loop. A page that hangs gets the choice to wait or reload. Tests ("background") get no dialogs.
+// button instead, so it never reloads in a loop. A page that hangs gets the choice to wait or reload. On Windows the exit of a page's process
+// can hang (e.g. after V8 aborted it): its memory is freed, but no render-process-gone comes and forcefullyCrashRenderer does nothing,
+// so a new window from createWindow replaces the window. Tests ("background") get no dialogs.
 // Each of these goes into "crashes.log" in the app's data with what tells its cause: the last 200 lines of the page's console (with its
 // uncaught errors, collected here, so they outlast the page), the memory of the page's process every 30 s of the last 5 minutes and, of a
 // hang, the JavaScript call stack. Collecting costs the main process an array entry per console line and one getAppMetrics every 30 s
 const descriptionsOfPageEndings = {crashed:"crashed", oom:"ran out of memory", killed:"was ended by the system", "launch-failed":"could not be started",
 	"integrity-failure":"failed the code integrity check", "abnormal-exit":"ended unexpectedly", "memory-eviction":"was ended to free memory"};
-function handleFailuresOfPage(window) {
+function handleFailuresOfPage(window, createWindow) {
 	const {dialog, ipcMain, shell} = require('electron'), os = require('os'), webContents = window.webContents;
 	const logPath = require('path').join(app.getPath('userData'), "crashes.log");
 	let pageUrl = "", lastAutomaticReload = 0, isQuitting = false, isReloadingHungPage = false, hungPageDialog = null;
@@ -117,7 +119,10 @@ function handleFailuresOfPage(window) {
 	const sampleMemory = () => {
 		const pid = webContents.getOSProcessId(), metric = pid && app.getAppMetrics().find(metric => metric.pid == pid);
 		if(metric) memorySamples[memorySampleCount++ % 10] = [Date.now(), metric.memory];
+		return metric;
 	};
+	// Windows only (privateBytes): the process of a page whose memory was freed has ended, even if it didn't exit
+	const hasProcessOfPageEnded = () => sampleMemory()?.memory.privateBytes < 10000;
 	const memoryTimer = setInterval(sampleMemory, 30000);
 	window.on('closed', () => clearInterval(memoryTimer));
 	const appendToCrashLog = (title, callStack) => {
@@ -147,9 +152,9 @@ function handleFailuresOfPage(window) {
 		} catch(error) { return `(${error.message})` }
 	};
 
-	const showError = async message => {
+	const showError = async (message, parent = window) => {
 		if(inBackground) return;
-		const {response} = await dialog.showMessageBox(window, {type:"error", message, detail:`Its log: ${logPath}`, buttons:["OK", "Show Log"], defaultId:0}).catch(() => ({response:0}));
+		const {response} = await dialog.showMessageBox(parent, {type:"error", message, detail:`Its log: ${logPath}`, buttons:["OK", "Show Log"], defaultId:0}).catch(() => ({response:0}));
 		if(response == 1) shell.showItemInFolder(logPath);
 	};
 	// The error page has Node.js like the app's page (webPreferences): its buttons send to ipcMain. Its top moves the window, which may have no title bar
@@ -167,6 +172,19 @@ function handleFailuresOfPage(window) {
 	ipcMain.on('errorPage.reload', event => event.sender == webContents && loadPage(pageUrl));
 	ipcMain.on('errorPage.showLog', event => event.sender == webContents && shell.showItemInFolder(logPath));
 	ipcMain.on('errorPage.quit', event => event.sender == webContents && app.quit());
+
+	// The new window loads the page with the bounds of this one, maximized or in full screen like it
+	const replaceWindow = () => {
+		isReloadingHungPage = false;
+		hungPageDialog?.abort();	// A dialog of a destroyed window would stay open
+		if(window.isDestroyed() || isQuitting) return null;
+		const replacement = createWindow(pageUrl);
+		replacement.setBounds(window.getNormalBounds());
+		if(window.isFullScreen()) replacement.setFullScreen(true);
+		else if(window.isMaximized() && !inBackground) replacement.maximize();
+		window.destroy();
+		return replacement;
+	};
 
 	webContents.on('render-process-gone', (event, {reason, exitCode}) => {
 		hungPageDialog?.abort();
@@ -190,18 +208,29 @@ function handleFailuresOfPage(window) {
 		appendToCrashLog(message);
 		showErrorPage(message);
 	});
+	const replaceWindowOfEndedPage = () => {
+		const message = "The app's page ended, but its process didn't exit";
+		appendToCrashLog(message);
+		const replacement = replaceWindow();
+		if(replacement) showError(`${message}. It was reloaded in a new window.`, replacement);
+	};
 	window.on('unresponsive', async () => {
-		sampleMemory();
+		if(hasProcessOfPageEnded()) return replaceWindowOfEndedPage();
 		collectCallStack().then(callStack => appendToCrashLog("The app's page isn't responding", callStack));
 		if(inBackground || hungPageDialog) return;
 		hungPageDialog = new AbortController();
 		const {response} = await dialog.showMessageBox(window, {type:"warning", message:"The app's page isn't responding", buttons:["Wait", "Reload"], cancelId:0, defaultId:0,
 			detail:`It may still be busy. Reloading it stops what it is doing, also its agents and terminals.\nIts log: ${logPath}`, signal:hungPageDialog.signal}).catch(() => ({response:0}));
 		hungPageDialog = null;
-		if(response == 1 && !window.isDestroyed()) {
-			isReloadingHungPage = true;	// Its render-process-gone loads the page again without a dialog
-			webContents.forcefullyCrashRenderer();
-		}
+		if(response != 1 || window.isDestroyed()) return;
+		if(hasProcessOfPageEnded()) return replaceWindowOfEndedPage();	// It ended while the dialog was open
+		isReloadingHungPage = true;	// Its render-process-gone loads the page again without a dialog
+		webContents.forcefullyCrashRenderer();	// Writes a crash dump first, which takes seconds
+		setTimeout(() => {
+			if(!isReloadingHungPage) return;
+			appendToCrashLog("The app's page didn't end within 10 s of Reload");
+			replaceWindow();
+		}, 10000);
 	});
 	window.on('responsive', () => hungPageDialog?.abort());	// Closes the dialog like Wait
 	// Something dropped on the window that no element takes (a link, a file) would replace the app's page
@@ -216,7 +245,8 @@ app.on('window-all-closed', function() {
 	app.quit();
 });
 
-app.on('ready', function() {
+// Creates the window that loads url (also to replace one whose page's process doesn't exit: handleFailuresOfPage)
+function createMainWindow(url) {
 	const titleBarStyle = isDebug ? "default" : process.platform == "darwin" ? "hiddenInset" : global.windowOptions.nativeTitleBar ? "default" : "hidden";
 	global.windowHasNativeTitleBar = titleBarStyle == "default";	// For the page (system.readWindowState)
 	mainWindow = new BrowserWindow({
@@ -254,15 +284,17 @@ app.on('ready', function() {
 		if(devices.length) callback(devices[0].deviceId);
 	});
 
-	handleFailuresOfPage(mainWindow);
-	if(urlArgument)	{mainWindow.loadURL(urlArgument);}
-	else	{mainWindow.loadURL('file://' + __dirname + '/index.html');  mainWindow.setFullScreen(false); }
-
+	handleFailuresOfPage(mainWindow, createMainWindow);
+	mainWindow.loadURL(url);
 	if(shouldOpenDevTools) mainWindow.openDevTools();
 
-	mainWindow.on('closed', function() {
-		mainWindow = null;
-	});
+	const window = mainWindow;
+	window.on('closed', () => { if(mainWindow == window) mainWindow = null });
+	return window;
+}
+
+app.on('ready', function() {
+	createMainWindow(urlArgument || 'file://' + __dirname + '/index.html');
 });
 
 // Windows and webviews (pages tested in a webview with nodeintegration behave like Electron apps) can use @electron/remote
