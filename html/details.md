@@ -19,6 +19,7 @@ When you are done, always test the build to verify everything works as specified
 - `row` and `column` have no `styleWhenHovering`: use `div display:flex`.
 - `lineHeight` is a factor of the font size, not a length.
 - `forDraggable` drags elements with computed `cursor:move`.
+- A touch held still for `html.longPressTime` is a right-click: `onRightClick` and `contextmenu` listeners get it (`ev.isLongPress`, `html.initLongPress`), also on iOS. A handler that opens a menu must `preventDefault`, so the release doesn't click. Code with its own touch handling (a canvas) must not treat that release as a tap.
 - Register keys that aren't commands with `html.onKeyDown` once in `app.start`, with `whileEditingText:false` for keys text fields need.
 - Work after a draw (measuring its elements, a refresh, showing panels) goes into `html.afterRefresh`, not `delay 0`: a delay can run after another refresh or a replay (`system.replay`).
 - Shift-clicks extend the page's selection: `onPointerDown:if ev.shiftKey then ev.preventDefault`.

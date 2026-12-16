@@ -596,9 +596,10 @@ global static class html
 		                      inline void() onEnter = null      // Called when the user presses the enter key
 		                      expand Attributes attributes = {} // The attributes of the HTML element
 		                      expand Style style = null         // The css style of the HTML element
+		                      dynamic data = null               // The data attributes of the element
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
-		let element = div tag:"input", attributes, style, location
+		let element = div tag:"input", attributes, style, data, location
 		showValue element, model
 		element.placeholder = placeholder
 		element.oninput = model = element.value; changeHandler
@@ -616,9 +617,10 @@ global static class html
 		                      expand Style style = null            // The css style of the HTML element
 		                      bool updateWithEveryKeystroke = true // Should onChange be called with every keystroke?
 		                      bool showValueWhileTyping = false    // Every draw shows the text, also while the user types: what onChange makes of the typed text shows at once
+		                      dynamic data = null                  // The data attributes of the element
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
-		let element = div tag:"input", attributes, style, location
+		let element = div tag:"input", attributes, style, data, location
 		showValue element, text, whileTyping:showValueWhileTyping
 		element.placeholder = placeholder
 		if updateWithEveryKeystroke then element.oninput = onChange(element.value); changeHandler
