@@ -360,7 +360,8 @@ global static class html
 		}, true)
 		addEventListener("keydown", ev => { if(ev.key == "Escape" && html.dragging?.started) { ev.stopPropagation(); html.endDrag(false) } }, true)
 		addEventListener("touchmove", ev => { if(html.dragging?.started) ev.preventDefault() }, {passive:false})
-		addEventListener("contextmenu", ev => { if(html.dragging) ev.preventDefault() }, true)
+		// The browser's menu would end the drag. A long press (html.initLongPress) may open the app's menu, which ends it
+		addEventListener("contextmenu", ev => { if(html.dragging && !ev.isLongPress) ev.preventDefault() }, true)
 		addEventListener("click", ev => { if(html.dragEnded) ev.stopPropagation() }, true)
 
 // The item the user pressed or drags with forDraggable

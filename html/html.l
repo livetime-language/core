@@ -277,6 +277,9 @@ HtmlEvent
 
 	// Did the event happen on the element the handler is attached to, not on one of its children?
 	inline js bool isOnElementItself() this.target == this.currentTarget
+
+	// Is it the contextmenu event of a long press on a touch screen (html.initLongPress), not a right-click?
+	inline js bool isLongPress() this.isLongPress == true
 		
 	inline Vector2 relativeTouchPosition() html.getRelativeMousePosition(this, this.currentTarget)
 	inline js Vector2 touchPosition() new Vector2(this.clientX/system.scale, this.clientY/system.scale)
@@ -660,7 +663,62 @@ global priority low skipInit static class html
 		initGlobalEventHandlers
 		initDragAndDrop
 		trackTypingInFields
-	
+		initLongPress
+
+	int longPressTime = 500	// Milliseconds a touch is held still until it opens the context menu (initLongPress)
+
+	// Touch screens open context menus with a long press: a touch held still for longPressTime gets a contextmenu event at its point, like a
+	// right-click (event.isLongPress), so onRightClick works everywhere (iOS sends none). The browser's own contextmenu of a touch (Android)
+	// is dropped, except in text fields, where it opens the browser's text menu: then the long press sends none. When a handler opened a
+	// menu (preventDefault), the drag the press started ends (forDraggable) and its release doesn't click, so the menu under the finger
+	// stays open
+	private js void initLongPress
+		let press = null, suppressesClick = false
+		addEventListener("pointerdown", event => {
+			clearTimeout(press?.timer)
+			press = null
+			suppressesClick = false
+			if(event.pointerType != "touch" || !event.isPrimary) return
+			const p = press = {x:event.clientX, y:event.clientY, down:true}
+			p.timer = setTimeout(() => {
+				p.sent = true
+				const contextMenu = new MouseEvent("contextmenu", {bubbles:true, cancelable:true, composed:true, view:window, clientX:p.x, clientY:p.y, screenX:event.screenX, screenY:event.screenY, button:2})
+				contextMenu.isLongPress = true
+				;(document.elementFromPoint(p.x, p.y) ?? event.target).dispatchEvent(contextMenu)
+				if(!contextMenu.defaultPrevented) return
+				p.shown = suppressesClick = true
+				if(html.dragging) html.endDrag(false)
+				navigator.vibrate?.(10)
+			}, html.longPressTime)
+		}, true)
+		addEventListener("pointermove", event => {
+			if(press?.down && !press.sent && event.isPrimary && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) clearTimeout(press.timer)
+		}, true)
+		for(const type of ["pointerup", "pointercancel"]) addEventListener(type, event => {
+			if(!press || !event.isPrimary) return
+			clearTimeout(press.timer)
+			press.down = false
+			// A click without a pointerdown (Enter on a button) isn't the release's
+			if(press.shown) setTimeout(() => suppressesClick = false, 400)
+		}, true)
+		addEventListener("contextmenu", event => {
+			if(event.isLongPress || !press?.down) return
+			const inTextField = event.target.isContentEditable || event.target.matches?.("input, textarea, select")
+			if(inTextField && !press.shown) clearTimeout(press.timer)
+			else {
+				event.preventDefault()
+				event.stopImmediatePropagation()
+			}
+		}, true)
+		// The release of a long press that opened a menu makes no click and no mouse events
+		addEventListener("touchend", event => { if(press?.shown && event.cancelable) event.preventDefault() }, {capture:true, passive:false})
+		addEventListener("click", event => {
+			if(!suppressesClick) return
+			suppressesClick = false
+			event.preventDefault()
+			event.stopImmediatePropagation()
+		}, true)
+
 	private js void initHandlers
 		window.onresize = e => {
 			html.resize();
