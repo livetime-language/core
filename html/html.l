@@ -854,6 +854,7 @@ global priority low skipInit static class html
 		                          int maxSize
 		                          string type = "image/webp"	// Browsers that can't encode it use image/png
 		                          float quality = 0.9
+		                          string background = ""	// A css color behind transparent parts (e.g. "white" for an AI model), "" keeps them transparent
 		const image = document.createElement("img")
 		image.crossOrigin = "anonymous"
 		image.src = url
@@ -862,7 +863,9 @@ global priority low skipInit static class html
 		const canvas = document.createElement("canvas")
 		canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
 		canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-		canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height)
+		const context = canvas.getContext("2d")
+		if(background) { context.fillStyle = background; context.fillRect(0, 0, canvas.width, canvas.height) }
+		context.drawImage(image, 0, 0, canvas.width, canvas.height)
 		return canvas.toDataURL(type, quality)
 	
 	private js void setStyle: HTMLElement element, dynamic style
