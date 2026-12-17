@@ -867,7 +867,31 @@ global priority low skipInit static class html
 		if(background) { context.fillStyle = background; context.fillRect(0, 0, canvas.width, canvas.height) }
 		context.drawImage(image, 0, 0, canvas.width, canvas.height)
 		return canvas.toDataURL(type, quality)
-	
+
+	// The pixels of a rectangle of an image (in its pixels), encoded as a type: what of the rectangle is outside the image is transparent
+	// (black in types without transparency). Browsers that can't encode the type use image/png. Other origins have to allow it (CORS).
+	// Throws if the image can't be loaded
+	// Example:
+	//     Bytes png = await html.croppedImage(url, 10, 10, 200, 100)
+	importance:3
+	async js Bytes croppedImage: string url
+		                         float left
+		                         float top
+		                         float width
+		                         float height
+		                         string type = "image/png"
+		                         float quality = 0.92
+		const image = document.createElement("img")
+		image.crossOrigin = "anonymous"
+		image.src = url
+		await image.decode()
+		const canvas = document.createElement("canvas")
+		canvas.width = Math.max(1, Math.round(width))
+		canvas.height = Math.max(1, Math.round(height))
+		canvas.getContext("2d").drawImage(image, -Math.round(left), -Math.round(top))
+		const blob = await new Promise(resolve => canvas.toBlob(resolve, type, quality))
+		return new Uint8Array(await blob.arrayBuffer())
+
 	private js void setStyle: HTMLElement element, dynamic style
 		// We shouldn't need this because the same line of code can't output less styles than previously
 		// A code change always triggers a complete refresh

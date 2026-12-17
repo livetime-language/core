@@ -42,7 +42,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `a ?? b` isn't null-coalescing: in an assignment it is "Unexpected token", as an argument of a command call (`input a ?? b, width:…`) it compiles without a problem into two arguments, `a` unresolved (`_global.a`). Write `a != null ? a : b`.
 - An `inline` function that passes its `string` parameter on to a `Reference<string>` parameter (`editableText model`) emits an empty argument (`html.editableText(, …)`), a syntax error only `node --check` of the bundle shows: call the function that takes the `Reference` directly.
 - An `inline` function that passes its `void()` parameter on to a function that isn't inline (`editableText …, onClick`) emits the lambda's body as a bare block, not a lambda: call that function directly.
-- A local variable passed to a `Reference` parameter (`editableText model:name` with a local `name`) emits an empty argument (`html.editableText(, …)`) without an error from `livetime check`: pass a member variable.
+- A local variable or an expression passed to a `Reference` parameter (`editableText model:name` with a local `name`, `commandPalette.set id, isChecked:x != null`) emits an empty argument (`html.editableText(, …)`) without an error from `livetime check`: pass a member variable.
 - An argument substituted into an `inline js` body is captured by the body's own lambda parameter of the same name: `list.filter(other.includes(.))` emits `other.some(a => a._equal(a))` (`.` is `a`), true for any struct when `other` isn't empty. Name the item in a loop instead of `.`.
 
 # LiveTime pitfalls
