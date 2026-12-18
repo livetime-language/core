@@ -66,6 +66,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `row`, `column`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
 - In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
+- A function `valueOf` of a static class isn't called: its calls get JavaScript's `Object.prototype.valueOf` (the class itself). Name it otherwise.
 - Inside `onClick:`, `.` is the event: name the loop variables a handler needs.
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.

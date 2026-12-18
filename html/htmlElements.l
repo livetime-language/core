@@ -107,7 +107,8 @@ global static class html
 			
 		if styleWhenHovering != null
 			Style styleWhenNotHovering = getStyleToRevert originalStyle:style, styleWhenHovering
-			element.onpointerover = setStyle(element, styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
+			// Not while an item is dragged (forDraggable): the pointer passes over other elements, which aren't what the user points at
+			element.onpointerover = setStyle(element, dragging?.started ? styleWhenNotHovering : styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
 			element.onpointerout  = setStyle(element, styleWhenNotHovering); if attributes?.onPointerOut != null then attributes.onPointerOut(.)
 		
 		if styleWhenFocused != null
