@@ -57,6 +57,9 @@ Canvas
 	// Move the origin of all following drawing operations
 	inline js void translate(Vector2 offset) this.context.translate(offset.x, offset.y)
 
+	// Scale all following drawing operations around the origin (until restore)
+	inline js void scale(float factor) this.context.scale(factor, factor)
+
 	// Restrict all following drawing operations to a rectangle (until restore), with rounded corners if radius is set
 	js void clip: Vector2 pos
 		          Vector2 size
