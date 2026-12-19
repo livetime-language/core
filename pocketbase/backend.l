@@ -441,24 +441,71 @@ DatabaseTable<T>
 	// realtime event is the one the server loaded before the other updates of the same time were saved, so updates sent at
 	// once would each bring back the old values of the other's fields. Realtime events keep the local values of these fields
 	private dynamic unfinishedUpdatesById = {}
+	private bool sendsWaitingUpdatesOnUnload	// A listener sends the updates that wait (update with a delay) when the page unloads
 
 	// Sends an update of an item after the earlier updates of this item are done (at once in a batch, which must get it
 	// before it is sent) and returns the record of the server (null in a batch). With create, the update creates the item
-	// with this id: its updates wait for it
+	// with this id: its updates wait for it. While the server can't be reached (e.g. it restarts), the update waits and is
+	// sent again: it stays unfinished, so the fetch after the reconnect doesn't bring back the old values of its fields. A
+	// modifier of a number ("count+") whose request reached the server without an answer reaching the client is applied twice.
+	// With a delay, the update waits that long before it is sent. The updates of the item meanwhile join it (their callers get
+	// its record), each restarting the wait, one without a delay sends it at once. Updates with modifiers don't join (two
+	// "count+" would add up to one), the waiting update is sent before them. previous (the values before the update, which a
+	// rejection brings back) gets those before the first update joined. Waiting updates are sent when the page unloads
 	private js async dynamic sendAfterEarlierUpdates: string id
 		                                             dynamic update
 		                                             bool create = false
+		                                             float delay = 0
+		                                             dynamic previous = null
 		const collection = backend.pocketbaseOrBatch.collection(this.name);
 		if (backend.pocketbaseOrBatch != backend.pocketbase) return create ? collection.create(update) : collection.update(id, update);
 		const unfinishedUpdates = this.unfinishedUpdatesById[id] ??= [];
-		const previousRequest = unfinishedUpdates.at(-1)?.request;
-		const thisUpdate = {update, request: (async () => { try { await previousRequest; } catch (e) {} return create ? collection.create(update, {requestKey:null}) : collection.update(id, update, {requestKey:null}); })()};
-		unfinishedUpdates.push(thisUpdate);
+		const hasModifiers = fields => Object.keys(fields).some(key => /^\+|[+-]$/.test(key));
+		let thisUpdate = unfinishedUpdates.at(-1);
+		// Only a waiting update has send. It gets the fields of the others (in its own copy of the first one's)
+		if (thisUpdate?.send && !create && !hasModifiers(update) && !hasModifiers(thisUpdate.update)) {
+			Object.assign(thisUpdate.update, update);
+			for (const key in previous) {
+				if (key in thisUpdate.previous) previous[key] = thisUpdate.previous[key];
+				else thisUpdate.previous[key] = previous[key];
+			}
+		} else {
+			thisUpdate?.send?.();
+			const previousRequest = thisUpdate?.request;
+			let start;
+			const started = new Promise(resolve => start = resolve);
+			const newUpdate = thisUpdate = {update: delay > 0 ? {...update} : update, previous: previous ?? {}, send: () => { clearTimeout(newUpdate.timer); newUpdate.send = null; start(); }};
+			newUpdate.request = (async () => {
+				await started;
+				// The item was removed while the update waited (dropWaitingUpdates)
+				if (newUpdate.dropped) return null;
+				try { await previousRequest; } catch (e) {}
+				for (;;) {
+					try { return await (create ? collection.create(newUpdate.update, {requestKey:null}) : collection.update(id, newUpdate.update, {requestKey:null})); }
+					catch (e) { if (!backend.isConnectionError(e)) throw e; }
+					await backend.connected;
+				}
+			})();
+			unfinishedUpdates.push(newUpdate);
+		}
+		if (delay > 0) {
+			clearTimeout(thisUpdate.timer);
+			thisUpdate.timer = setTimeout(thisUpdate.send, delay);
+			if (!this.sendsWaitingUpdatesOnUnload) {
+				this.sendsWaitingUpdatesOnUnload = true;
+				globalThis.addEventListener?.("beforeunload", () => {
+					for (const id in this.unfinishedUpdatesById) for (const waiting of this.unfinishedUpdatesById[id]) waiting.send?.();
+				});
+			}
+		}
+		else thisUpdate.send();
 		try {
 			return await thisUpdate.request;
 		} finally {
-			unfinishedUpdates.splice(unfinishedUpdates.indexOf(thisUpdate), 1);
-			if (!unfinishedUpdates.length) delete this.unfinishedUpdatesById[id];
+			// Each caller of a joined update gets here: the first one removes it
+			const index = unfinishedUpdates.indexOf(thisUpdate);
+			if (index >= 0) unfinishedUpdates.splice(index, 1);
+			if (!unfinishedUpdates.length && this.unfinishedUpdatesById[id] == unfinishedUpdates) delete this.unfinishedUpdatesById[id];
 		}
 
 	// Copies the record of a realtime event onto the local item, except the fields that unfinished updates of this client change
@@ -557,8 +604,22 @@ DatabaseTable<T>
 	importance:5
 	async void remove: T item // An item with a valid id member variable of type string
 		dynamic dynamicItem = item
-		await backend.pocketbaseOrBatch.collection(this.name).delete(dynamicItem.id, {requestKey:null})
+		idsBeingRemoved.add dynamicItem.id
+		dropWaitingUpdates dynamicItem.id
+		try
+			await backend.pocketbaseOrBatch.collection(this.name).delete(dynamicItem.id, {requestKey:null})
+		catch
+			idsBeingRemoved.remove dynamicItem.id
+			throw error
 		items.remove item
+
+	// The ids of the items that remove deletes, until their delete events (subscribe) arrive: the events of updates before the deletion,
+	// which can arrive after the item was removed (also by the app before the server answers), don't add them again
+	private string[] idsBeingRemoved
+
+	// The updates of an item that wait (update with a delay) are not sent: the item is removed. Their callers get null
+	private js void dropWaitingUpdates: string id
+		for (const waiting of this.unfinishedUpdatesById[id] ?? []) if (waiting.send) { waiting.dropped = true; waiting.send(); }
 		
 	// ------------------------------------------------------- Fetch -------------------------------------------------------
 
@@ -693,14 +754,28 @@ DatabaseTable<T>
 	//         drawItem: Item item
 	//             div "{item.name}, active:{item.active}"
 	//             div "Make item active", onClick:items.update item, {active:true}; refresh
+	// With a delay, the local item changes at once and the server gets the update once the item's updates pause that long:
+	// e.g. text saved while it is typed (items.update item, {name}, delay:1500) is sent once per pause, not with each keystroke.
+	// Meanwhile realtime events keep its local values, so an earlier update's event can't bring back older text
 	importance:5
 	async void update: T item
 		               dynamic update
+		               float delay = 0	// Milliseconds the update waits for more updates of the item, which it sends along
 		dynamic dynamicItem = item
+		dynamic previous = {}
 		// Keys with a PocketBase modifier ("count+", "count-", "+tags") don't hold the final value, so don't copy them locally
 		forDynamic update
-			if not (key.startsWith("+") or key.endsWith("+") or key.endsWith("-")) then dynamicItem[key] = .
-		dynamic newRecord = await sendAfterEarlierUpdates(dynamicItem.id, update)
+			if not (key.startsWith("+") or key.endsWith("+") or key.endsWith("-"))
+				previous[key] = dynamicItem[key]
+				dynamicItem[key] = .
+		dynamic newRecord
+		try
+			newRecord = await sendAfterEarlierUpdates(dynamicItem.id, update, delay:delay, previous:previous)
+		catch
+			// The server rejected the update: its fields get their values back, unless they were changed since
+			forDynamic previous
+				if dynamicItem[key] == update[key] then dynamicItem[key] = .
+			throw error
 		// Copy the resolved values of modifier keys from the response (a batched update has no response, the local value stays stale until the next fetch)
 		if newRecord
 			forDynamic update
@@ -737,11 +812,18 @@ DatabaseTable<T>
 	async js void updateField: T item
 		                       string key
 					           dynamic value
+		const previous = item[key]
 		item[key] = value
 		if(!item.id) {
 			await this.add(item)
 		} else {
-			await this.sendAfterEarlierUpdates(item.id, {[key]:value})
+			try {
+				await this.sendAfterEarlierUpdates(item.id, {[key]:value})
+			} catch(e) {
+				// The server rejected it: the field gets its value back, unless it was changed since
+				if(item[key] === value) item[key] = previous
+				throw e
+			}
 		}
 
 	// ------------------------------------------------------- Subscribe -------------------------------------------------------
@@ -809,7 +891,11 @@ DatabaseTable<T>
 				console.log("subscribe", e.action, e.record)
 				const item = this.items.find(i => i.id == e.record.id)
 				// add already inserted the item if the server answered before this event. It gets the values the server set (hooks)
-				if(e.action == "delete") this.items.removeWhere(i => i.id == e.record.id)
+				if(e.action == "delete") {
+					this.items.removeWhere(i => i.id == e.record.id)
+					this.idsBeingRemoved = this.idsBeingRemoved.filter(id => id != e.record.id)
+				}
+				else if(this.idsBeingRemoved.includes(e.record.id)) return
 				else if(item) this.assignEventRecord(item, e.record)
 				else this.items.push(e.record)
 				notify()
@@ -955,7 +1041,7 @@ DatabaseTable<T>
 					model.container[model.key] = result[model.key];
 					// if(i < urls.length-1) html.refresh();
 				} catch(e) {
-					failedUrls.push(file)
+					failedUrls.push(urls[i])
 				}
 			}
 		} finally {

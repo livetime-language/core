@@ -29,11 +29,16 @@ immutable Bytes
 	inline js Bytes slice: int start, int end
 		this.slice(start, end)
 
-	// A url of the bytes, e.g. for an image element (svg images need their type "image/svg+xml")
+	// A url of the bytes, e.g. for an image element (svg images need their type "image/svg+xml"). They stay in memory until the page closes
+	// or storage.revokeObjectUrl frees them
 	inline js string objectUrl: string mimeType = ""
 		URL.createObjectURL(new Blob([this], {type: mimeType}))
 
 transient storage
+	// Frees the bytes of a url of objectUrl, once nothing loads it anymore
+	inline js void revokeObjectUrl: string url
+		URL.revokeObjectURL(url)
+
 	private dynamic basePathOrHandle = ""
 	private dynamic systemPaths = {}	// Resolved Home and UserData paths by BasePathType
 	private dynamic lastUnfinishedWriteByFile = {}	// The Promise of the last write of each file that isn't done yet, by base path type and path
@@ -52,7 +57,7 @@ transient storage
 			const home = this.nodeModule("os").homedir(), env = process.env;
 			base = basePath == 1 ? home : this.nodeModule("path").join(process.platform === "win32" ? env.APPDATA : process.platform === "darwin" ? home + "/Library/Application Support" : env.XDG_CONFIG_HOME || home + "/.config", _appName);
 		}
-		return this.systemPaths[basePath] = base;
+		return this.systemPaths[basePath] = this.normalizePath(base);
 
 	// The absolute path (Node) or file: URL (Capacitor) of a path relative to a base path, null where files are in IndexedDB or a
 	// FileSystemDirectoryHandle (web)
@@ -79,8 +84,7 @@ transient storage
 				const remote = require("@electron/remote");
 				const result = await remote.dialog.showOpenDialog({properties: ["openDirectory"]});
 				if (result.canceled || !result.filePaths || !result.filePaths.length) return null;
-				this.basePathOrHandle = result.filePaths[0];
-				return result.filePaths[0];
+				return this.basePathOrHandle = this.normalizePath(result.filePaths[0]);
 			} catch (e) {}
 		}
 		// Web: File System Access API returns a FileSystemDirectoryHandle
@@ -94,20 +98,25 @@ transient storage
 	// Show a dialog to pick a file to open, returns null if canceled
 	// The file can be passed to readBinaryFile and writeBinaryFile, getFileName returns its name. It is
 	// Electron: an absolute path, Web: a FileSystemFileHandle or a File where the File System API is not available (Firefox, Safari, Capacitor)
+	// startIn is the system's folder it shows first: "desktop", "documents", "downloads", "music", "pictures" or "videos" (Electron and the
+	// File System API know these names). Without it, or where the browser can't choose (Firefox, Safari, Capacitor), the system decides
 	async js async dynamic showOpenFilePicker: string description
 		                                       string mimeType
 											   string[] extensions
+											   string startIn = ""
 		if(_global.core && !_global.core.isPremiere) return null;
 		if (typeof require === "function") {
 			try {
-				const result = await require("@electron/remote").dialog.showOpenDialog({filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["openFile"]});
-				return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
+				const remote = require("@electron/remote");
+				const defaultPath = startIn ? remote.app.getPath(startIn) : undefined;
+				const result = await remote.dialog.showOpenDialog({defaultPath, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["openFile"]});
+				return result.canceled || !result.filePaths.length ? null : this.normalizePath(result.filePaths[0]);
 			} catch (e) {}
 		}
 		if (typeof window === "undefined") return null;
 		if (window.showOpenFilePicker) {
 			try {
-				return (await window.showOpenFilePicker({types: [{description, accept: {[mimeType]: extensions}}]}))[0];
+				return (await window.showOpenFilePicker({startIn: startIn || undefined, types: [{description, accept: {[mimeType]: extensions}}]}))[0];
 			} catch (e) { return null; }
 		}
 		return await new Promise(resolve => {
@@ -130,7 +139,7 @@ transient storage
 		if (typeof require === "function") {
 			try {
 				const result = await require("@electron/remote").dialog.showSaveDialog({defaultPath: suggestedName, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["createDirectory"]});
-				return result.canceled || !result.filePath ? null : result.filePath;
+				return result.canceled || !result.filePath ? null : this.normalizePath(result.filePath);
 			} catch (e) {}
 		}
 		if (typeof Capacitor !== "undefined" && Capacitor.isNativePlatform?.()) return suggestedName;
@@ -141,6 +150,12 @@ transient storage
 			} catch (e) { return null; }
 		}
 		return Object.assign(new Blob(), {name: suggestedName});	// The File constructor is replaced by the LiveTime class File
+
+	// The path as the app keeps, compares and shows paths on all platforms: on Windows, where Node's path functions, dialogs, dropped files,
+	// fs.watch, terminals, agents and other programs give "\" and file urls may give a lowercase drive letter, with "/" and "C:". On other
+	// platforms "\" is a character of names and the path stays as it is
+	js string normalizePath: string path
+		return path && globalThis.process?.platform == "win32" ? path.replace(/\\/g, "/").replace(/^[a-z](?=:)/, letter => letter.toUpperCase()) : path;
 
 	// Name of a file returned by a file picker or the last part of a path
 	js string getFileName: dynamic file
@@ -243,7 +258,7 @@ transient storage
 		                           string content
 		                           BasePathType basePath = Custom
 		                           bool atomically = false
-		return this.runAfterPreviousWriteOfFile(basePath + ":" + path, async () => {
+		return this.runAfterPreviousWriteOfFile(basePath + ":" + this.normalizePath(path), async () => {
 			const base = await this.resolveBase(basePath);
 			switch (this.backend(base)) {
 				case "capacitor":
@@ -306,7 +321,7 @@ transient storage
 				await writable.close();
 				return true;
 			}
-			return await this.runAfterPreviousWriteOfFile(basePath + ":" + path, async () => {
+			return await this.runAfterPreviousWriteOfFile(basePath + ":" + this.normalizePath(path), async () => {
 				const base = await this.resolveBase(basePath);
 				switch (this.backend(base)) {
 					case "capacitor": {
@@ -430,7 +445,7 @@ transient storage
 		                          string to
 		                          BasePathType basePath = Custom
 		const base = await this.resolveBase(basePath), source = this.joinPath(from, base), target = this.joinPath(to, base);
-		if (source.toLowerCase() != target.toLowerCase() && await this.exists(to, basePath)) throw new Error(this.getFileName(to) + " already exists");
+		if (this.normalizePath(source).toLowerCase() != this.normalizePath(target).toLowerCase() && await this.exists(to, basePath)) throw new Error(this.getFileName(to) + " already exists");
 		switch (this.backend(base)) {
 			case "capacitor":
 				await Capacitor.Plugins.Filesystem.rename({from: source, to: target});

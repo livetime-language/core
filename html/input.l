@@ -121,6 +121,7 @@ KeyboardShortcut
 	void() do
 	void(bool cancelled) release = null
 	bool whileEditingText = true
+	bool() isActive = null
 	
 // Phase of a touch or a click
 enum TouchPhase: Still, Down, Move, Up, Canceled
@@ -142,7 +143,7 @@ class Touch
 unit html
 	KeyListener[] keyDownListeners
 	KeyboardShortcut[string] keyboardShortcuts	// By accelerator as normalizeAccelerator writes it
-	dynamic pressedShortcut = null	// The shortcut with a release whose key is down: {shortcut, code, cancelled}
+	dynamic pressedShortcut = null	// The shortcut with a release whose key is down: {shortcut, code, isModifierAlone (its key is a modifier, e.g. Right Alt), cancelled}
 	void() defaultButtonToTriggerWithEnterKey = null
 		
 	js void initGlobalEventHandlers
@@ -159,20 +160,22 @@ unit html
 			const keyTarget = ev.target;
 			const editingText = ev.isComposing || keyTarget.isContentEditable || keyTarget.contentEditable == "true" || keyTarget.contentEditable == "plaintext-only" || keyTarget.tagName == "INPUT" || keyTarget.tagName == "TEXTAREA";
 			const key = ev.key || "";
-			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard)
-			const pressed = html.pressedShortcut;
-			if(pressed && ev.code != pressed.code) pressed.cancelled = true;
 			// A modifier key alone is named after its side ("rightalt"), whatever else is held (AltGr is Ctrl and Right Alt on Windows).
 			// It types nothing, so it is also handled while editing text, and keeps its default action for the keys that follow
 			const side = /^(Alt|Control|Shift|Meta)(Left|Right)$/.exec(ev.code);
+			// Another key while a shortcut is held makes it a combination (Right Option and L type "@" on a German Mac keyboard). While a
+			// modifier alone is held, other modifiers don't count (neither here nor their keyup): Windows and keyboard remappers send them
+			// (Windows sends Left Ctrl with each keydown of AltGr, AutoHotkey's "LCtrl::LAlt" turns it into Left Ctrl up and Left Alt down)
+			const pressed = html.pressedShortcut;
+			if(pressed && ev.code != pressed.code && !(side && pressed.isModifierAlone)) pressed.cancelled = true;
 			if(side || !editingText || ev.ctrlKey || ev.altKey || ev.metaKey || /^(F\d+|Escape)$/.test(key)) {
 				const shortcut = html.keyboardShortcuts.get(side ? side[2].toLowerCase() + {Alt:"alt", Control:"ctrl", Shift:"shift", Meta:"meta"}[side[1]] : html.pressedAccelerator(ev));
-				if(shortcut && (shortcut.whileEditingText || !editingText)) {
+				if(shortcut && (shortcut.whileEditingText || !editingText) && (!shortcut.isActive || shortcut.isActive.invoke())) {
 					// A shortcut with a release is pressed once until its key goes up: repeats of the held key don't count
 					if(!shortcut.release) shortcut.do.invoke()
 					else if(!ev.repeat) {
 						html.releaseShortcut(true)
-						html.pressedShortcut = {shortcut, code:ev.code, cancelled:false}
+						html.pressedShortcut = {shortcut, code:ev.code, isModifierAlone:!!side, cancelled:false}
 						shortcut.do.invoke()
 					}
 					if(side) return;
@@ -203,10 +206,11 @@ unit html
 			if(type == "pointerdown") shortcut.do.invoke();
 		}, true);
 
-		// The key of a held shortcut or a modifier went up (on a Mac, keys that are released while Cmd is held send no keyup)
+		// The key of a held shortcut went up, or a modifier unless the shortcut is a modifier alone (see the combination above): on a Mac,
+		// keys that are released while Cmd is held send no keyup, a modifier always does
 		document.onkeyup = ev => {
 			const pressed = html.pressedShortcut;
-			if(!pressed || ev.code != pressed.code && !/^(Alt|Control|Shift|Meta)/.test(ev.code)) return;
+			if(!pressed || ev.code != pressed.code && (pressed.isModifierAlone || !/^(Alt|Control|Shift|Meta)/.test(ev.code))) return;
 			html.releaseShortcut(pressed.cancelled);
 			if(!pressed.cancelled) ev.preventDefault();
 		}
@@ -246,19 +250,33 @@ unit html
 
 	// Calls do when the user presses the keys of an accelerator in the syntax of Electron, e.g. "CmdOrCtrl+Shift+P", "Alt+Left" or "F5"
 	// (https://www.electronjs.org/docs/latest/api/accelerator), a modifier key of one side alone ("RightAlt", "RightCmd", "LeftShift",
-	// "RightCtrl") or the back and forward buttons of the mouse ("MouseBack", "Alt+MouseForward"). CmdOrCtrl is Cmd on Apple devices and
-	// Ctrl everywhere else. Modifier keys alone and mouse buttons can't be accelerators of Electron's menus.
+	// "RightCtrl"), the back and forward buttons of the mouse ("MouseBack", "Alt+MouseForward") or the Copilot key of Windows keyboards
+	// ("CopilotKey", which sends Shift+Meta+F23). CmdOrCtrl is Cmd on Apple devices and Ctrl everywhere else. Modifier keys alone, mouse
+	// buttons and the Copilot key can't be accelerators of Electron's menus.
 	// While the user edits text, only accelerators with Ctrl, Alt or Cmd, function keys, Escape and modifier keys alone are handled: all
 	// other keys type. Register accelerators in app.start. An accelerator has one listener, the last one registered
 	onKeyboardShortcut: string accelerator
 		          stored void() do
 		          stored void(bool cancelled) release = null	// Called when the keys are released (keyup of the key or a modifier, or the window lost the focus). With it, do isn't called for repeats of the held key. cancelled: another key was pressed meanwhile (a combination, e.g. Right Option and L type "@") or the window lost the focus
 		          bool whileEditingText = true	// Handle the accelerator also while the user edits text in a text field (with false, the keys keep their default action there: on a Mac Alt+L types "@" on a German keyboard and Ctrl+A moves the caret to the start of the line)
-		keyboardShortcuts[normalizeAccelerator(accelerator)] = {do, release, whileEditingText}
+		          stored bool() isActive = null	// Whether it handles the keys now (null: always). Otherwise they go on to the onKeyDown listeners and keep their default action, e.g. while the command of an arrow key is disabled
+		string key = normalizeAccelerator(accelerator)
+		keyboardShortcuts[key] = {do, release, whileEditingText, isActive}
+		if key.endsWith("shift+meta+f23") then interceptCopilotKey
 
 	// Removes the listener of an accelerator (onKeyboardShortcut), so its keys keep their default action
 	removeKeyboardShortcut: string accelerator
-		keyboardShortcuts.remove normalizeAccelerator(accelerator)
+		string key = normalizeAccelerator(accelerator)
+		keyboardShortcuts.remove key
+		if key.endsWith("shift+meta+f23") then interceptCopilotKey
+
+	// Windows takes the Copilot key before any window gets it (it opens the Copilot app): while the page has a shortcut with it, the main
+	// process of Electron (interceptCopilotKey of boot.js) takes the key first, as long as a window of the app is in front
+	private js void interceptCopilotKey
+		if(window.process?.platform != "win32") return
+		const intercept = [...html.keyboardShortcuts.keys()].some(key => key.endsWith("shift+meta+f23"))
+		try { require("@electron/remote").getGlobal("interceptCopilotKey")?.(intercept) }
+		catch(error) { console.warn("The Copilot key can't be taken from Windows:", error) }
 
 	// The keys of a keydown event as normalizeAccelerator writes accelerators. Keys that type another character with Alt or Shift (on a Mac
 	// Alt+T is "†" and Alt+E a dead key, Shift+1 is "!", Shift+- is "_") are named after the letter, digit or punctuation they type without
@@ -280,7 +298,7 @@ unit html
 		const names = {commandorcontrol:meta, cmdorctrl:meta, command:"meta", cmd:"meta", super:"meta", control:"ctrl", option:"alt", altgr:"alt",
 			return:"enter", esc:"escape", up:"arrowup", down:"arrowdown", left:"arrowleft", right:"arrowright", space:" ", plus:"+",
 			rightoption:"rightalt", leftoption:"leftalt", rightcommand:"rightmeta", leftcommand:"leftmeta", rightcmd:"rightmeta", leftcmd:"leftmeta",
-			rightsuper:"rightmeta", leftsuper:"leftmeta", rightcontrol:"rightctrl", leftcontrol:"leftctrl"};
+			rightsuper:"rightmeta", leftsuper:"leftmeta", rightcontrol:"rightctrl", leftcontrol:"leftctrl", copilotkey:"shift+meta+f23"};
 		const parts = accelerator.toLowerCase().split("+").map(part => names[part.trim()] || part.trim());
 		const key = parts.pop();
 		return ["ctrl", "alt", "shift", "meta"].filter(modifier => parts.includes(modifier)).map(modifier => modifier + "+").join("") + key;
@@ -290,7 +308,7 @@ unit html
 		const apple = html.isAppleDevice();
 		const names = apple ? {commandorcontrol:"⌘", cmdorctrl:"⌘", command:"⌘", cmd:"⌘", super:"⌘", meta:"⌘", control:"⌃", ctrl:"⌃", alt:"⌥", option:"⌥", altgr:"⌥", shift:"⇧",
 			return:"↩", enter:"↩", esc:"⎋", escape:"⎋", backspace:"⌫", delete:"⌦", tab:"⇥", up:"↑", down:"↓", left:"←", right:"→", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward"}
-			: {commandorcontrol:"Ctrl", cmdorctrl:"Ctrl", command:"Meta", cmd:"Meta", super:"Meta", meta:"Meta", control:"Ctrl", ctrl:"Ctrl", alt:"Alt", option:"Alt", shift:"Shift", return:"Enter", esc:"Escape", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward"};
+			: {commandorcontrol:"Ctrl", cmdorctrl:"Ctrl", command:"Meta", cmd:"Meta", super:"Meta", meta:"Meta", control:"Ctrl", ctrl:"Ctrl", alt:"Alt", option:"Alt", shift:"Shift", return:"Enter", esc:"Escape", plus:"+", mouseback:"Mouse Back", mouseforward:"Mouse Forward", copilotkey:"Copilot"};
 		const name = part => {
 			const side = /^(left|right)(.+)$/i.exec(part)
 			return side && names[side[2].toLowerCase()] ? side[1][0].toUpperCase() + side[1].slice(1).toLowerCase() + " " + names[side[2].toLowerCase()] : names[part.toLowerCase()] || (part.length == 1 ? part.toUpperCase() : part)

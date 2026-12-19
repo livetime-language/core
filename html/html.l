@@ -88,6 +88,7 @@ dynamic HTMLElement
 	inline js Rect getBoundingClientRect() this.getBoundingClientRect()
 		
 	native void(HtmlEvent ev) onclick
+	native void(HtmlEvent ev) ondblclick
 	native void(HtmlEvent ev) oncontextmenu
 	native void(PointerEvent ev) onpointerdown
 	native void(PointerEvent ev) onmousedown
@@ -216,6 +217,7 @@ importance:5 dynamic Attributes
 	bool movesWindow // Dragging the element moves the window (Electron windows without the system's title bar, see html.titleBar), except where the elements in it are that the user interacts with: those with a pointer handler, a tooltip or a hover style, fields, buttons and links
 
 	native void(HtmlEvent ev) onClick = null	// Execute this code when the user releases the left mouse button on the HTML element
+	native void(HtmlEvent ev) onDoubleClick = null	// Execute this code when the user clicks the HTML element twice in quick succession (after the onClick of both clicks)
 	native void(HtmlEvent ev) onRightClick = null	// Execute this code when the user releases the right mouse button on the HTML element
 	native void(PointerEvent ev) onPointerDown = null	// Execute this code when the user presses down the left mouse button on the HTML element
 	native void(PointerEvent ev) onMouseDown = null	// Execute this code when the user presses down a mouse button on the HTML element (also after a touch). Its preventDefault keeps the focus and the caret where they are
@@ -275,6 +277,9 @@ HtmlEvent
 
 	// Did the event happen on the element the handler is attached to, not on one of its children?
 	inline js bool isOnElementItself() this.target == this.currentTarget
+
+	// Is it the contextmenu event of a long press on a touch screen (html.initLongPress), not a right-click?
+	inline js bool isLongPress() this.isLongPress == true
 		
 	inline Vector2 relativeTouchPosition() html.getRelativeMousePosition(this, this.currentTarget)
 	inline js Vector2 touchPosition() new Vector2(this.clientX/system.scale, this.clientY/system.scale)
@@ -332,6 +337,7 @@ HTMLElement WebView
 	native void(string channel, dynamic message) onMessage
 	native void(dynamic params) onContextMenu
 	native void() onNewPage
+	native void(string url, bool inBackground) onOpenInNewTab
 	native void(int level, string message, int line, string source) onConsoleMessage
 	bool hasHandlers
 	
@@ -343,6 +349,11 @@ HTMLElement WebView
 	// it does for a tenth of their age if the server sends no Cache-Control header
 	inline js void reloadIgnoringCache() this.reloadIgnoringCache()
 	inline js void openDevTools() this.openDevTools()
+	// Links the page opens in a new tab come to the element as the event "open-in-new-tab" (url, inBackground) instead of opening a window
+	// (boot.js), except in a page with Node.js (nodeintegration): it behaves like an Electron app, whose windows are Electron's. Only once it
+	// is ready (dom-ready), asked once per guest: each time it is put into the page it gets a guest of its own. One listener of the window
+	// finds the element of the guest
+	inline js void routeNewTabsToElement() (this.hasAttribute("nodeintegration") || this.guestIdRoutingNewTabs == this.getWebContentsId() || (window.isListeningToNewTabsOfWebviews ||= (require("electron").ipcRenderer.on("webview.openInNewTab", (_, guestId, url, inBackground) => [...document.querySelectorAll("webview")].find(w => { try { return w.getWebContentsId() == guestId } catch { return false } })?.dispatchEvent(Object.assign(new Event("open-in-new-tab"), {url, inBackground}))), true), require("electron").ipcRenderer.send("webview.routeNewTabsToHost", this.guestIdRoutingNewTabs = this.getWebContentsId())))
 	// 1 is 100%. Chromium keeps the zoom of each host of a session
 	inline js float getZoomFactor() this.getZoomFactor()
 	inline js void setZoomFactor(float factor) this.setZoomFactor(factor)
@@ -482,6 +493,7 @@ global priority low skipInit static class html
 	private int refreshCount
 	private float lastRefresh // When the last refresh ended (Time.preciseTime)
 	private int refreshTimer  // The delay of the refresh that refreshSoon waits for, 0 if it doesn't wait
+	private void()[] callbacksAfterRefresh	// Of afterRefresh, called at the end of the refresh that draws now
 
 	// Call refresh to re-render the html after you changed any data. It re-renders at once: in code that runs during other work (an
 	// event handler in the middle of an edit, a draw), call refreshSoon.
@@ -531,6 +543,21 @@ global priority low skipInit static class html
 		finally
 			refreshInProgress = false
 			lastRefresh = Time.preciseTime
+		// After refreshInProgress: they may refresh, which calls those they add at its own end
+		callbacks := callbacksAfterRefresh
+		callbacksAfterRefresh = []
+		for callback in callbacks
+			try
+				callback()
+			catch
+				system.onError .
+
+	// Calls do at the end of the refresh that draws now, once its elements are in the page: for work after a draw, e.g. that measures its
+	// elements or refreshes (refresh does nothing during a draw). Unlike delay, nothing comes in between: no event, other refresh or replay
+	// of the app (system.replay) can change what the draw computed. Outside a refresh it calls do at once
+	afterRefresh: stored void() do
+		if refreshInProgress then callbacksAfterRefresh.add do
+		else do()
 		
 	// Call refreshSoon instead of refresh for changes that can arrive in bursts, like realtime updates of a database or the progress
 	// of a download, and in code that runs during other work (an event handler in the middle of an edit, a draw). It never re-renders
@@ -636,7 +663,62 @@ global priority low skipInit static class html
 		initGlobalEventHandlers
 		initDragAndDrop
 		trackTypingInFields
-	
+		initLongPress
+
+	int longPressTime = 500	// Milliseconds a touch is held still until it opens the context menu (initLongPress)
+
+	// Touch screens open context menus with a long press: a touch held still for longPressTime gets a contextmenu event at its point, like a
+	// right-click (event.isLongPress), so onRightClick works everywhere (iOS sends none). The browser's own contextmenu of a touch (Android)
+	// is dropped, except in text fields, where it opens the browser's text menu: then the long press sends none. When a handler opened a
+	// menu (preventDefault), the drag the press started ends (forDraggable) and its release doesn't click, so the menu under the finger
+	// stays open
+	private js void initLongPress
+		let press = null, suppressesClick = false
+		addEventListener("pointerdown", event => {
+			clearTimeout(press?.timer)
+			press = null
+			suppressesClick = false
+			if(event.pointerType != "touch" || !event.isPrimary) return
+			const p = press = {x:event.clientX, y:event.clientY, down:true}
+			p.timer = setTimeout(() => {
+				p.sent = true
+				const contextMenu = new MouseEvent("contextmenu", {bubbles:true, cancelable:true, composed:true, view:window, clientX:p.x, clientY:p.y, screenX:event.screenX, screenY:event.screenY, button:2})
+				contextMenu.isLongPress = true
+				;(document.elementFromPoint(p.x, p.y) ?? event.target).dispatchEvent(contextMenu)
+				if(!contextMenu.defaultPrevented) return
+				p.shown = suppressesClick = true
+				if(html.dragging) html.endDrag(false)
+				navigator.vibrate?.(10)
+			}, html.longPressTime)
+		}, true)
+		addEventListener("pointermove", event => {
+			if(press?.down && !press.sent && event.isPrimary && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) clearTimeout(press.timer)
+		}, true)
+		for(const type of ["pointerup", "pointercancel"]) addEventListener(type, event => {
+			if(!press || !event.isPrimary) return
+			clearTimeout(press.timer)
+			press.down = false
+			// A click without a pointerdown (Enter on a button) isn't the release's
+			if(press.shown) setTimeout(() => suppressesClick = false, 400)
+		}, true)
+		addEventListener("contextmenu", event => {
+			if(event.isLongPress || !press?.down) return
+			const inTextField = event.target.isContentEditable || event.target.matches?.("input, textarea, select")
+			if(inTextField && !press.shown) clearTimeout(press.timer)
+			else {
+				event.preventDefault()
+				event.stopImmediatePropagation()
+			}
+		}, true)
+		// The release of a long press that opened a menu makes no click and no mouse events
+		addEventListener("touchend", event => { if(press?.shown && event.cancelable) event.preventDefault() }, {capture:true, passive:false})
+		addEventListener("click", event => {
+			if(!suppressesClick) return
+			suppressesClick = false
+			event.preventDefault()
+			event.stopImmediatePropagation()
+		}, true)
+
 	private js void initHandlers
 		window.onresize = e => {
 			html.resize();
@@ -772,6 +854,7 @@ global priority low skipInit static class html
 		                          int maxSize
 		                          string type = "image/webp"	// Browsers that can't encode it use image/png
 		                          float quality = 0.9
+		                          string background = ""	// A css color behind transparent parts (e.g. "white" for an AI model), "" keeps them transparent
 		const image = document.createElement("img")
 		image.crossOrigin = "anonymous"
 		image.src = url
@@ -780,9 +863,35 @@ global priority low skipInit static class html
 		const canvas = document.createElement("canvas")
 		canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
 		canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-		canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height)
+		const context = canvas.getContext("2d")
+		if(background) { context.fillStyle = background; context.fillRect(0, 0, canvas.width, canvas.height) }
+		context.drawImage(image, 0, 0, canvas.width, canvas.height)
 		return canvas.toDataURL(type, quality)
-	
+
+	// The pixels of a rectangle of an image (in its pixels), encoded as a type: what of the rectangle is outside the image is transparent
+	// (black in types without transparency). Browsers that can't encode the type use image/png. Other origins have to allow it (CORS).
+	// Throws if the image can't be loaded
+	// Example:
+	//     Bytes png = await html.croppedImage(url, 10, 10, 200, 100)
+	importance:3
+	async js Bytes croppedImage: string url
+		                         float left
+		                         float top
+		                         float width
+		                         float height
+		                         string type = "image/png"
+		                         float quality = 0.92
+		const image = document.createElement("img")
+		image.crossOrigin = "anonymous"
+		image.src = url
+		await image.decode()
+		const canvas = document.createElement("canvas")
+		canvas.width = Math.max(1, Math.round(width))
+		canvas.height = Math.max(1, Math.round(height))
+		canvas.getContext("2d").drawImage(image, -Math.round(left), -Math.round(top))
+		const blob = await new Promise(resolve => canvas.toBlob(resolve, type, quality))
+		return new Uint8Array(await blob.arrayBuffer())
+
 	private js void setStyle: HTMLElement element, dynamic style
 		// We shouldn't need this because the same line of code can't output less styles than previously
 		// A code change always triggers a complete refresh

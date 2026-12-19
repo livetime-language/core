@@ -34,3 +34,8 @@ vector.rounded	vector.round
 Image.rotateIcon	media.rotateIcon
 onTouchDown pos, size, angle	onTouchDown pos, size (no rotated variant)
 click pos by player	click pos, user:player.playerIndex
+for list backwards (with . as item)	for i to list.length step -1 (let item = list[i])
+for list -> statement	for i to list.length (statement on the next line)
+canvas {width, height} (draw functions in the block)	html.canvas width:w, height:h (draw with canvas.drawX in the block, start with canvas.clear; . is the Canvas there)
+drawText text {x,y} size:20	canvas.drawText text, pos:{x,y}, font:CanvasFont (create once, e.g. as member: CanvasFont font = {size:20})
+drawRectangle {x,y} size:{w,h} color:c	canvas.drawRectangle pos:{x,y}, size:{w,h}, color:c

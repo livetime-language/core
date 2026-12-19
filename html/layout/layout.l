@@ -242,7 +242,7 @@ Layout
 		// After the draw, so they can refresh
 		Panel[] hidden = previouslyVisible.filter(not visiblePanels.includes(.))
 		Panel[] shown = visiblePanels.filter(not previouslyVisible.includes(.))
-		delay 0
+		html.afterRefresh
 			for p in hidden
 				p.hide
 			for p in shown

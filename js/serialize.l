@@ -58,18 +58,22 @@ interface object
 
 		return result
 
-	static dynamic fromTsv: string tsv
-		let lines = tsv.split("\n")
+	// One object per line after the header line, whose names are its fields. Empty lines are skipped, missing values are "".
+	// trim: without the whitespace around names and values (escaped tabs and line breaks stay)
+	static dynamic fromTsv: string tsv, bool trim = true
+		let lines = tsv.replaceAll("\r" with "").split("\n")
 		if(lines.length < 2) return []
-		let names = lines[0].split("\t")
+		string[] names = lines[0].split("\t")
+		if trim then names = names.map.trim
 		dynamic[] result
-		for i = 1 to lines.length
-			let line = lines[i]
+		for lineIndex = 1 to lines.length
+			let line = lines[lineIndex]
 				let values = line.split("\t")
-				dynamic obj = {}
-				for names
-					obj[.] = values[i].replaceAll("\\t" with "\t").replaceAll("\\n" with "\n")
-				result.add(obj)
+				dynamic item = {}
+				for nameIndex, name in names
+					string value = nameIndex < values.length ? values[nameIndex] : ""
+					item[name] = (trim ? value.trim : value).replaceAll("\\t" with "\t").replaceAll("\\n" with "\n")
+				result.add(item)
 		return result
 
 	static dynamic fromTypedTsv: string tsv

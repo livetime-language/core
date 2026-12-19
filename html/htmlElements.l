@@ -81,6 +81,7 @@ global static class html
 			if attributes.tabIndex then	element.set("tabindex", attributes.tabIndex.toString)
 			
 			if attributes.onClick != null then 	element.onclick = attributes.onClick
+			if attributes.onDoubleClick != null then	element.ondblclick = attributes.onDoubleClick
 			if attributes.onRightClick != null then	element.oncontextmenu = attributes.onRightClick
 			if attributes.onPointerDown != null then	element.onpointerdown = attributes.onPointerDown
 			if attributes.onMouseDown != null then	element.onmousedown = attributes.onMouseDown
@@ -106,7 +107,8 @@ global static class html
 			
 		if styleWhenHovering != null
 			Style styleWhenNotHovering = getStyleToRevert originalStyle:style, styleWhenHovering
-			element.onpointerover = setStyle(element, styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
+			// Not while an item is dragged (forDraggable): the pointer passes over other elements, which aren't what the user points at
+			element.onpointerover = setStyle(element, dragging?.started ? styleWhenNotHovering : styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
 			element.onpointerout  = setStyle(element, styleWhenNotHovering); if attributes?.onPointerOut != null then attributes.onPointerOut(.)
 		
 		if styleWhenFocused != null
@@ -119,7 +121,7 @@ global static class html
 		// The system takes these drags before the page gets the events (CSS app-region)
 		bool movesWindow = attributes?.movesWindow == true
 		if movesWindow or insideWindowMover
-			bool interactive = styleWhenHovering != null or ["input", "textarea", "select", "button", "a"].includes(tag) or (attributes != null and (attributes.onClick != null or attributes.onRightClick != null or attributes.onPointerDown != null or attributes.onMouseDown != null or attributes.title))
+			bool interactive = styleWhenHovering != null or ["input", "textarea", "select", "button", "a"].includes(tag) or (attributes != null and (attributes.onClick != null or attributes.onDoubleClick != null or attributes.onRightClick != null or attributes.onPointerDown != null or attributes.onMouseDown != null or attributes.title))
 			setAppRegion element, movesWindow ? "drag" : interactive ? "no-drag" : ""
 			if movesWindow then windowMoverDrawn = true
 
@@ -595,9 +597,10 @@ global static class html
 		                      inline void() onEnter = null      // Called when the user presses the enter key
 		                      expand Attributes attributes = {} // The attributes of the HTML element
 		                      expand Style style = null         // The css style of the HTML element
+		                      dynamic data = null               // The data attributes of the element
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
-		let element = div tag:"input", attributes, style, location
+		let element = div tag:"input", attributes, style, data, location
 		showValue element, model
 		element.placeholder = placeholder
 		element.oninput = model = element.value; changeHandler
@@ -615,9 +618,10 @@ global static class html
 		                      expand Style style = null            // The css style of the HTML element
 		                      bool updateWithEveryKeystroke = true // Should onChange be called with every keystroke?
 		                      bool showValueWhileTyping = false    // Every draw shows the text, also while the user types: what onChange makes of the typed text shows at once
+		                      dynamic data = null                  // The data attributes of the element
 		                      SourceCodeLocation location
 		stored void() changeHandler = currentChangeHandler
-		let element = div tag:"input", attributes, style, location
+		let element = div tag:"input", attributes, style, data, location
 		showValue element, text, whileTyping:showValueWhileTyping
 		element.placeholder = placeholder
 		if updateWithEveryKeystroke then element.oninput = onChange(element.value); changeHandler
@@ -923,6 +927,7 @@ global static class html
 		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
 		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
 		            void() onNewPage = null // Called when another page starts (a navigation or reload, not a navigation within the page), before its scripts run
+		            void(string url, bool inBackground) onOpenInNewTab = null // Called instead of opening a window for a link the page opens in a new tab: Ctrl/Cmd+click and middle-click (inBackground), Ctrl/Cmd+Shift+click and target=_blank. Popups (window.open with a size or without a url, Shift+click) and pages with Node.js (data nodeintegration, like Electron apps) keep windows (with data allowpopups)
 		            void(int level, string message, int line, string source) onConsoleMessage = null // Called for each message of the page's console: level 0 to 3 (verbose, info, warning, error), the source's url and line
 		            bool cache = true                     // false: the pages of the partition (data.partition) never come from the HTTP cache, e.g. apps in development. The partition must not be used yet
 		            SourceCodeLocation location
@@ -934,6 +939,7 @@ global static class html
 		element.onMessage = onMessage
 		element.onContextMenu = onContextMenu
 		element.onNewPage = onNewPage
+		element.onOpenInNewTab = onOpenInNewTab
 		element.onConsoleMessage = onConsoleMessage
 		if not element.src and initialUrl
 			if not cache then WebView.disableCache data.partition
@@ -968,6 +974,11 @@ global static class html
 			element.on "context-menu"
 				if element.onContextMenu != null
 					element.onContextMenu(event.params)
+			element.on "dom-ready"
+				if element.onOpenInNewTab != null then element.routeNewTabsToElement
+			element.on "open-in-new-tab"
+				if element.onOpenInNewTab != null
+					element.onOpenInNewTab(event.url, event.inBackground)
 			element.on "console-message"
 				if element.onConsoleMessage != null
 					element.onConsoleMessage(event.level, event.message, event.line, event.sourceId)
@@ -1002,6 +1013,7 @@ global static class html
 	global titleBar: expand Attributes attributes = {}	// The attributes of the HTML element
 	                 expand Style style = {}	// The css style of the HTML element
 	                 void() children = null	// The children of the HTML element
+	                 void() windowButtons = null	// Draws the buttons Minimize, Maximize and Close in the app's style instead of the default ones
 	                 SourceCodeLocation location
 		bool drawsWindowControls = system.isElectron and not system.isWebview and not system.hasNativeTitleBar and not system.isFullScreen
 		attributes.movesWindow = true
@@ -1011,15 +1023,19 @@ global static class html
 			// Where the traffic lights end: the window controls overlay of Electron tells it (titleBarOverlay of boot.js), 84 is where they end without it (titleBarStyle "hiddenInset")
 			if drawsWindowControls and system.os == "macOS" then div width:"env(titlebar-area-x, 84px)", flexShrink:0
 			children()
+			// At the right end, also when the children don't fill the bar
 			if drawsWindowControls and system.os != "macOS"
-				for icon in [minimizeWindowIcon, system.isMaximized ? restoreWindowIcon : maximizeWindowIcon, closeWindowIcon]
-					div text:icon, title:icon == minimizeWindowIcon ? "Minimize" : icon == closeWindowIcon ? "Close" : system.isMaximized ? "Restore" : "Maximize", width:46, alignSelf:stretch, flexShrink:0,
-						display:flex, alignItems:center, justifyContent:center, transition:"background-color 100ms",
-						styleWhenHovering:icon == closeWindowIcon ? {backgroundColor:#e81123, color:white} : {backgroundColor:#80808028},
-						onClick:
-							if icon == minimizeWindowIcon then system.minimizeWindow
-							else if icon == closeWindowIcon then system.closeWindow
-							else system.toggleMaximizedWindow
+				div display:flex, alignItems:center, alignSelf:stretch, flexShrink:0, marginLeft:auto
+					if windowButtons != null then windowButtons()
+					else
+						for icon in [minimizeWindowIcon, system.isMaximized ? restoreWindowIcon : maximizeWindowIcon, closeWindowIcon]
+							div text:icon, title:icon == minimizeWindowIcon ? "Minimize" : icon == closeWindowIcon ? "Close" : system.isMaximized ? "Restore" : "Maximize", width:46, alignSelf:stretch,
+								display:flex, alignItems:center, justifyContent:center, transition:"background-color 100ms",
+								styleWhenHovering:icon == closeWindowIcon ? {backgroundColor:#e81123, color:white} : {backgroundColor:#80808028},
+								onClick:
+									if icon == minimizeWindowIcon then system.minimizeWindow
+									else if icon == closeWindowIcon then system.closeWindow
+									else system.toggleMaximizedWindow
 
 	const minimizeWindowIcon = "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"><path d=\"M0 5.5h10\" stroke=\"currentColor\"/></svg>"
 	const maximizeWindowIcon = "<svg width=\"10\" height=\"10\" viewBox=\"0 0 10 10\"><rect x=\".5\" y=\".5\" width=\"9\" height=\"9\" fill=\"none\" stroke=\"currentColor\"/></svg>"
@@ -1068,7 +1084,11 @@ global static class html
 			if attributes.onRightClick != null then element.oncontextmenu = attributes.onRightClick
 		
 		if onClickOutside != null
-			element.onclick = if .target == element then onClickOutside()
+			// Only a click that also started on the overlay: a drag that starts in a dialog (selecting text) and ends outside it clicks the
+			// overlay too, the closest element that has both ends
+			dynamic overlayElement = element
+			element.onpointerdown = overlayElement.pressStartedOutside = ev.target == element
+			element.onclick = if .target == element and overlayElement.pressStartedOutside then onClickOutside()
 		// The window doesn't move where the overlay covers an element that moves it
 		if windowMoverDrawn then setAppRegion element, "no-drag"
 

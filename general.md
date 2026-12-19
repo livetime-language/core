@@ -7,6 +7,18 @@ The "memory/" folder holds what agents need to know about the project (store mem
 # Fast, efficient, elegant code
 Write fast, efficient, elegant code. Keep code short, simple and easy to reason about.
 Avoid small, trivial functions. Avoid functions you only call once (unless there is a good reason).
+For constant values (the name, text or color of each value of an enum or key), prefer a list or dictionary of typed objects over functions with a `switch`: the values of a key stay together, a list keeps their order in one place, and code reads fields instead of calling a function per value. One object per line, without commas:
+```l
+Medal
+	string rank
+	string name
+	Color color
+const Medal[] medals = [
+	{rank:"gold",	name:"Gold medal",	color:#ffd700}
+	{rank:"silver",	name:"Silver medal",	color:#c0c0c0}
+]
+… medals.find(.rank == player.rank).name
+```
 
 # Descriptive naming
 Prefer long, descriptive names over short ones that don't convey fully what they do.
@@ -22,12 +34,16 @@ Check your code with "livetime check", build with "livetime build".
 # LiveTime bugs
 If you find a bug in the LiveTime compiler, add it to this section in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
 - `@` before a name in string, template and regex literals of `js` bodies is removed (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`.
-- A `for x in list` inside a loop over `i` declares its own index `i` before it evaluates `list`, so `list` can't use the outer `i` ("Cannot access 'i' before initialization"): name the outer loop variable otherwise.
+- A `for x in list` declares its own index `i` before it evaluates `list`, so neither `list` nor the loop's body can use an outer `i` (a loop variable: "Cannot access 'i' before initialization"; a parameter: silently the loop's index): name the outer variable otherwise.
 - A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
 - A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
 - A lambda that returns a `float` gets the overload that takes `int(T)` when there is one that takes `float(T)` too, and its result is floored: `list.withMax.order` emits `withMax(it => Math.floor(it.order))`, so 1024 and 1024.5 are equal. Use `(list.sortBy.order).last`.
 - A default argument that is a member of the called object (`edit: string command, Item[] items = selectedItems`) is read from the caller's `this`: `explorer.edit command` emits `explorer.edit(command, this.selectedItems)`, also in lambdas of the same class (`this` is the lambda). Default to `null` and replace it in the body.
 - `a ?? b` isn't null-coalescing: in an assignment it is "Unexpected token", as an argument of a command call (`input a ?? b, width:…`) it compiles without a problem into two arguments, `a` unresolved (`_global.a`). Write `a != null ? a : b`.
+- An `inline` function that passes its `string` parameter on to a `Reference<string>` parameter (`editableText model`) emits an empty argument (`html.editableText(, …)`), a syntax error only `node --check` of the bundle shows: call the function that takes the `Reference` directly.
+- An `inline` function that passes its `void()` parameter on to a function that isn't inline (`editableText …, onClick`) emits the lambda's body as a bare block, not a lambda: call that function directly.
+- A local variable or an expression passed to a `Reference` parameter (`editableText model:name` with a local `name`, `commandPalette.set id, isChecked:x != null`) emits an empty argument (`html.editableText(, …)`) without an error from `livetime check`: pass a member variable.
+- An argument substituted into an `inline js` body is captured by the body's own lambda parameter of the same name: `list.filter(other.includes(.))` emits `other.some(a => a._equal(a))` (`.` is `a`), true for any struct when `other` isn't empty. Name the item in a loop instead of `.`.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
@@ -44,15 +60,19 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - An object literal can't continue on the next line: set the other fields afterwards.
 - `a or b` of numbers is a `bool` (`(counts[key] or 0) != n` doesn't compile): write `a ? a : b`. Strings and `dynamic` values keep JavaScript's `||`.
 - Functions that call themselves need a return type.
+- A `catch` whose body is only a comment doesn't compile (the error lists the overloads of `try`): give it a statement.
 - A parameter named like a CSS property (`icon`) is passed as that style in shorthand (`div icon`): use another name.
 - An argument whose last name equals a parameter's name is passed as that parameter (`textIn(selection.to, p)` passes `to`): use labels.
 - `row`, `column`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
 - In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
+- A function `valueOf` of a static class isn't called: its calls get JavaScript's `Object.prototype.valueOf` (the class itself). Name it otherwise.
 - Inside `onClick:`, `.` is the event: name the loop variables a handler needs.
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.
 - Stored lambdas are objects: `js` bodies call them with `.invoke(...)`.
+- A stored lambda copies the locals it uses: assigning one inside it (`run(() => state = compute())`) changes only its copy, without an error. Assign a member variable.
+- A local variable of a function type (`void(string text) replace = …`) doesn't compile: call the stored field or parameter directly (`spellCheck.replaceContextMenuProblem(replacement)`).
 - Members without parameters that compute their value (`Run run => …`, `int count` with a body) are functions in `js` bodies: call them (`browser.run()`), a field is read as it is.
 - Function types have no async variant: to await a lambda, take a `stored void()` parameter and `await (dynamic)run()`.
 - A `void()` assigned to a field drops the Promise of an async lambda.

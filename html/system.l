@@ -36,9 +36,12 @@ global transient skipInit unit system
 	bool isWebview	// An Electron page in a webview of another app (e.g. an app tested in an app's browser): the window and its menu belong to that app
 	string os
 
-	// The window of the Desktop app (Electron, not a webview), read when its size changes (html.resize)
-	bool hasNativeTitleBar = true	// Whether the system draws the title bar. Without it (titleBarStyle "hidden" or "hiddenInset" of boot.js) the page draws it (html.titleBar)
-	bool isFullScreen
+	// The window of the Desktop app (Electron, not a webview)
+	bool hasNativeTitleBar = true	// Whether the system gave the window its title bar (full screen hides it, isFullScreen). Without it (titleBarStyle "hidden" or "hiddenInset" of boot.js) the page draws it (html.titleBar)
+	// Windows and Linux: whether the window opens with the system's title bar and menu bar instead of the page's (html.titleBar). boot.js
+	// creates the window with it: after a change, saveWindowOptions and restart (askToRestart)
+	bool opensWithNativeTitleBar
+	bool isFullScreen	// Read when the window's size changes (html.resize), as is isMaximized
 	bool isMaximized
 	public inline js bool primaryPointerIsTouch() matchMedia("(pointer: coarse)").matches	// A finger on a touch screen, where focusing a text field brings up the onscreen keyboard
 	
@@ -64,6 +67,13 @@ global transient skipInit unit system
 	private inline js void initMedia
 		this.isElectron = !!window?.process?.versions?.electron
 		try { this.isWebview = this.isElectron && require('@electron/remote').getCurrentWebContents().getType() == 'webview' } catch {}
+		// How boot.js created the window, and how it creates it at the next start. A boot.js that doesn't tell it: a window whose frame is
+		// higher than its content has the system's title bar (not on Windows when maximized: the frame reaches beyond the screen there)
+		if(this.isElectron && !this.isWebview) {
+			const remote = require('@electron/remote'), win = remote.getCurrentWindow()
+			this.hasNativeTitleBar = remote.getGlobal('windowHasNativeTitleBar') ?? win.getBounds().height != win.getContentBounds().height
+			this.opensWithNativeTitleBar = !!remote.getGlobal('windowOptions')?.nativeTitleBar
+		}
 		
 		// Detect the operating system
 		const ua = navigator.userAgent;
@@ -142,8 +152,11 @@ global transient skipInit unit system
 		init()
 		this.isInitialized = true
 		
+	// Starts the app again in the same page (its editor sends it after new code). app.onBeforeReplay ends what the last start began, e.g.
+	// processes: then the statics are new, and new code has replaced the classes (static classes keep their fields until then)
 	async replay
 		try
+			app.onBeforeReplay??()
 			sendStringToEditor "start"
 			if resetWhenCodeChanged then html.reset
 			initMedia
@@ -275,9 +288,15 @@ global transient skipInit unit system
 		if(system.isElectron) require("electron").shell.openExternal(url)
 		else window.open(url, "_blank")
 		
-	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only
+	// Shows a file or folder selected in the file manager of the system (Finder, File Explorer). Electron only. File Explorer needs "\"
 	js void showItemInFolder: string path
-		require("electron").shell.showItemInFolder(path)
+		require("electron").shell.showItemInFolder(require("path").normalize(path))
+
+	// Opens a file with the application the system registered for its type, a folder in its file manager, like a double click in Finder or
+	// File Explorer. Throws if the system can't open it. Electron only
+	js async void openWithDefaultApplication: string path
+		const error = await require("electron").shell.openPath(path)
+		if(error) throw new Error(error)
 
 	inline js void onBlur: void() do
 		window.onblur = do
@@ -413,8 +432,22 @@ global transient skipInit unit system
 		const win = require('@electron/remote').getCurrentWindow()
 		system.isFullScreen = win.isFullScreen()
 		system.isMaximized = win.isMaximized()
-		// A window in full screen has no title bar either way
-		if(!system.isFullScreen) system.hasNativeTitleBar = win.getBounds().height != win.getContentBounds().height
+
+	// Saves the options of the window for the next start (boot.js)
+	js void saveWindowOptions
+		require('@electron/remote').getGlobal('saveWindowOptions')?.({nativeTitleBar:system.opensWithNativeTitleBar})
+
+	// Asks the user to restart the app for a change that takes effect when it starts, and restarts it if they agree
+	askToRestart: string message = "The app needs to be restarted for this to take effect."
+		if confirm(message, ok:"Restart Now", cancel:"Restart Later") then restart
+
+	// Quits the Desktop app and starts it again with the same arguments, once it has quit (the page unloads as when the user quits).
+	// Elsewhere (also in a webview, whose app isn't this one) it loads the page again
+	js void restart
+		if(!system.isElectron || system.isWebview) return location.reload()
+		const remote = require('@electron/remote')
+		remote.app.relaunch()
+		remote.app.quit()
 
 	inline js void minimizeWindow() require('@electron/remote').getCurrentWindow().minimize()
 	inline js void closeWindow() require('@electron/remote').getCurrentWindow().close()
@@ -430,10 +463,11 @@ global transient skipInit unit system
 	//     if system.confirm "Delete {item.name}?", ok:"Delete" then items.remove item
 	js bool confirm: string message     // The question
 	                 string ok = "OK"   // The label of the button that confirms (browsers always show "OK")
+	                 string cancel = "Cancel"   // The label of the button that cancels (browsers always show "Cancel")
 		// The native dialog of Electron: after its window.confirm, text fields can't get the focus on Windows
 		if(!system.isElectron) return window.confirm(message)
 		const remote = require('@electron/remote')
-		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons:[ok, "Cancel"], defaultId:0, cancelId:1}) == 0
+		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons:[ok, cancel ?? "Cancel"], defaultId:0, cancelId:1}) == 0
 
 	// Shows a message in a dialog with an OK button and waits until the user closes it
 	// Example:
