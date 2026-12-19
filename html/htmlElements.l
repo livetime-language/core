@@ -1156,6 +1156,7 @@ global static class html
 		             BoxShadow boxShadow = {offsetX:4 offsetY:4 blur:8 color:#00000010}	// The shadow of the menu
 					 Color backgroundColor = white	// The background color of the menu
 					 Color overlayColor = #00000000	// The color that covers the page behind the menu while it is open, transparent by default
+		             int zIndex = 100	// Of the menu: a dropdown in a dialog needs one above the dialog's
 		             string key = ""	// What the dropdown belongs to, e.g. the id of its item in a loop. The menu closes when it is drawn with another key
 		             void(void() openDropdown) alwaysShown	// The elements that are always shown. They can call openDropdown to open the menu
 		             void(void() closeDropdown) whenOpen	// The elements of the menu. They can call closeDropdown to close it
@@ -1186,7 +1187,7 @@ global static class html
 			if ev.shiftKey or (keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.currentTarget.contains(html.activeElement)) then ev.preventDefault
 			
 		if isOpen	
-			overlay backgroundColor:overlayColor, display:block, zIndex:100
+			overlay backgroundColor:overlayColor, display:block, zIndex:zIndex
 				menu := column position:absolute, left:anchor.left, top:anchor.bottom,
 						padding:4, borderRadius:10, border, boxShadow, backgroundColor
 					whenOpen(closeDropdown:isOpen = false; refresh)
