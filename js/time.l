@@ -128,7 +128,13 @@ static skipInit class Time
 		if duration < 60000 then return "{duration.totalSeconds}s"
 		if duration < 3600000 then return "{duration.timeMinutes}min {duration.timeSeconds}s"
 		return "{duration.timeHours}h {duration.timeMinutes}min {duration.timeSeconds}s"
-	
+
+	// The milliseconds of a time span of formatDuration ("1h 35min 8s"), 0 for a text without one
+	static js float parseDuration: string text
+		let duration = 0
+		for(const [, value, unit] of (text || "").matchAll(/(\d+(?:\.\d+)?)\s*(h|min|s)\b/g)) duration += value * {h:3600000, min:60000, s:1000}[unit]
+		return duration
+
 struct float	
 	inline js int timeMilliseconds => Math.floor((this %    1000)          ) 
 	inline js int timeSeconds      => Math.floor((this %   60000) /    1000) 
