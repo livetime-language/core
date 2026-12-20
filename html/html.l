@@ -309,6 +309,7 @@ HtmlKeyboardEvent
 	bool ctrlKey
 	bool metaKey
 	bool altKey
+	bool defaultPrevented         // Did an element (a field inside the element of the handler) handle the key with preventDefault?
 	HTMLElement target        // The element that triggered the event
 	HTMLElement currentTarget // The element to the event handler is attached to
 	stopPropagation           // Mark the event as handled and prevent its parent elements from receiving the event
