@@ -403,8 +403,9 @@ transient storage
 		}
 
 	// Delete the folder at relative or absolute path with everything in it using Capacitor/Node/File System API, or IndexedDB if the base
-	// path is null. Nothing happens if it doesn't exist, throws if it can't be deleted. Node retries while other processes change it
-	// (Finder writes a .DS_Store into a folder that was just emptied, Windows keeps files that are in use)
+	// path is null. Nothing happens if it doesn't exist, throws if it can't be deleted. Node tries again for about a second while other
+	// processes change it (Finder writes a .DS_Store into a folder that was just emptied, Windows keeps files that are in use). Not with
+	// Node's maxRetries: it retries at every level of the folder, as long as a program runs from it on Windows
 	async js async void deleteFolder: string path
 		                              BasePathType basePath = Custom
 		const base = await this.resolveBase(basePath);
@@ -414,7 +415,15 @@ transient storage
 					await Capacitor.Plugins.Filesystem.rmdir({path: this.joinPath(path, base), recursive: true});
 					break;
 				case "node":
-					await this.nodeModule("fs").promises.rm(this.joinPath(path, base), {recursive: true, force: true, maxRetries: 5});
+					for (let attempt = 1; ; attempt++) {
+						try {
+							await this.nodeModule("fs").promises.rm(this.joinPath(path, base), {recursive: true, force: true});
+							break;
+						} catch (error) {
+							if (attempt == 5 || !["EBUSY", "EPERM", "ENOTEMPTY", "EMFILE", "ENFILE"].includes(error.code)) throw error;
+							await new Promise(resolve => setTimeout(resolve, attempt * 100));
+						}
+					}
 					break;
 				case "fsapi": {
 					const parts = path.split("/").filter(p => p.length), name = parts.pop();
