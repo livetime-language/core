@@ -778,6 +778,8 @@ global priority low skipInit static class html
 			body.style.marginRight = '0 !important'
 			body.style.marginBottom = '0 !important'
 			body.style.width = system.size.x+"px"
+			// The transformed body is the containing block of fixed elements: as tall as the window, a fixed "inset: 0" fills it
+			body.style.minHeight = system.size.y+"px"
 			const width = body.clientWidth
 			const height = body.clientHeight
 			body.style.transform = `scale(${system.scale})`
