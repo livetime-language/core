@@ -72,11 +72,19 @@ global static class html
 		
 		setStyle element, style
 		setDataAttributes element, data
-		
+
+		// The classes of styleWhenHovering and styleWhenFocused follow attributes.class. An empty class that is given removes the one the
+		// reused element had
+		string className = attributes?.class
+		string stateClasses = (styleWhenHovering != null ? getClassOfStateStyle(styleWhenHovering, "hover") : "") + (styleWhenFocused != null ? getClassOfStateStyle(styleWhenFocused, "focus") : "")
+		if stateClasses or element.hasStateStyleClasses
+			className = className ? className + stateClasses : stateClasses.trim
+			element.hasStateStyleClasses = stateClasses != ""
+		if className != null and className != element.class then element.class = className
+
 		if attributes != null
 			// An empty value that is given removes the one the reused element had
 			if attributes.id != null and attributes.id != element.id then	element.id = attributes.id
-			if attributes.class != null and attributes.class != element.class then	element.class = attributes.class
 			if attributes.title != null and attributes.title != element.title then	element.title = attributes.title
 			if attributes.tabIndex then	element.set("tabindex", attributes.tabIndex.toString)
 			
@@ -101,21 +109,8 @@ global static class html
 			if attributes.onDrop != null then	element.ondrop = attributes.onDrop
 			if attributes.onDragEnd != null then	element.ondragend = attributes.onDragEnd
 
-			if styleWhenFocused == null
-				if attributes.onBlur != null then	element.onblur = attributes.onBlur
-				if attributes.onFocus != null then	element.onfocus = attributes.onFocus
-			
-		if styleWhenHovering != null
-			Style styleWhenNotHovering = getStyleToRevert originalStyle:style, styleWhenHovering
-			// Not while an item is dragged (forDraggable): the pointer passes over other elements, which aren't what the user points at
-			element.onpointerover = setStyle(element, dragging?.started ? styleWhenNotHovering : styleWhenHovering); if attributes?.onPointerOver != null then attributes.onPointerOver(.)
-			element.onpointerout  = setStyle(element, styleWhenNotHovering); if attributes?.onPointerOut != null then attributes.onPointerOut(.)
-		
-		if styleWhenFocused != null
-			Style styleWhenNotFocused = getStyleToRevert originalStyle:style, styleWhenFocused
-			element.onfocus = setStyle(element, styleWhenFocused); if attributes?.onFocus != null then attributes.onFocus(.)
-			element.onblur  = setStyle(element, styleWhenNotFocused); if attributes?.onBlur != null then attributes.onBlur(.)
-			if html.activeElement == element then setStyle(element, styleWhenFocused)
+			if attributes.onBlur != null then	element.onblur = attributes.onBlur
+			if attributes.onFocus != null then	element.onfocus = attributes.onFocus
 
 		// The window moves where the user drags an element with movesWindow, except where the elements in it are that the user interacts with.
 		// The system takes these drags before the page gets the events (CSS app-region)
@@ -1156,6 +1151,7 @@ global static class html
 		             BoxShadow boxShadow = {offsetX:4 offsetY:4 blur:8 color:#00000010}	// The shadow of the menu
 					 Color backgroundColor = white	// The background color of the menu
 					 Color overlayColor = #00000000	// The color that covers the page behind the menu while it is open, transparent by default
+		             int zIndex = 100	// Of the menu: a dropdown in a dialog needs one above the dialog's
 		             string key = ""	// What the dropdown belongs to, e.g. the id of its item in a loop. The menu closes when it is drawn with another key
 		             void(void() openDropdown) alwaysShown	// The elements that are always shown. They can call openDropdown to open the menu
 		             void(void() closeDropdown) whenOpen	// The elements of the menu. They can call closeDropdown to close it
@@ -1186,7 +1182,7 @@ global static class html
 			if ev.shiftKey or (keepFocus and (openOnClick or ev.currentTarget != alwaysShownElement) and not ev.currentTarget.contains(html.activeElement)) then ev.preventDefault
 			
 		if isOpen	
-			overlay backgroundColor:overlayColor, display:block, zIndex:100
+			overlay backgroundColor:overlayColor, display:block, zIndex:zIndex
 				menu := column position:absolute, left:anchor.left, top:anchor.bottom,
 						padding:4, borderRadius:10, border, boxShadow, backgroundColor
 					whenOpen(closeDropdown:isOpen = false; refresh)

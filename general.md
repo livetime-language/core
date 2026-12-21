@@ -33,7 +33,7 @@ Check your code with "livetime check", build with "livetime build".
 
 # LiveTime bugs
 If you find a bug in the LiveTime compiler, add it to this section in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
-- `@` before a name in string, template and regex literals of `js` bodies is removed (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`.
+- `@` in string, template and regex literals of `js` bodies is removed before a name and also before `)` (it escapes identifiers outside literals): write `"\x40scope/package"`, `/\x40(\w+)/`, `/(?:[^\/]*\x40)?/`.
 - A `for x in list` declares its own index `i` before it evaluates `list`, so neither `list` nor the loop's body can use an outer `i` (a loop variable: "Cannot access 'i' before initialization"; a parameter: silently the loop's index): name the outer variable otherwise.
 - A function of `struct float` or `struct int` that isn't `inline` is emitted as `float.prototype.name = …`, which throws when the bundle loads (`float` is a plain object): make it `inline` or a static function that takes the number (`Time.formatDuration`).
 - A class declared `dynamic Name` (`dynamic HTMLElement`, also with a `js` name) doesn't emit its functions that aren't `inline`, only the calls of them, which throw "is not a function": make them `inline js` or static functions of another class (`html.moveNodesBehind`).
@@ -49,6 +49,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - Only files directly in `src/` are compiled, not files in subfolders.
 - In `.livetime/targets.lc`, values of `Common` override those of a target.
 - Library files are merged alphabetically: a file that adds to a unit (`unit html`) and sorts before the unit's own file breaks it. Start it with `global static class html`.
+- Static classes are initialized before the other classes: a field of a static class whose value reads a `const` list or object of another class (directly or in an object literal) gets `undefined`. Declare the `const` in the static class, above the field.
 - Bundles are strict mode: assigning to an undeclared variable throws (use `window.x` in `js` bodies).
 - If the app stays empty, run `node --check dist/pb_public/main-v<N>.js`.
 - Arguments continued on the next line need a trailing comma.
@@ -63,7 +64,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A `catch` whose body is only a comment doesn't compile (the error lists the overloads of `try`): give it a statement.
 - A parameter named like a CSS property (`icon`) is passed as that style in shorthand (`div icon`): use another name.
 - An argument whose last name equals a parameter's name is passed as that parameter (`textIn(selection.to, p)` passes `to`): use labels.
-- `row`, `column`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
+- `row`, `column`, `field`, `span`, `call`, `base` and static class names (`file`, `data`, `storage`, `html`, `system`, `app`) can't be variable names.
 - In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
 - A function `valueOf` of a static class isn't called: its calls get JavaScript's `Object.prototype.valueOf` (the class itself). Name it otherwise.
@@ -89,6 +90,8 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - An unlabeled argument goes to the first free parameter of its type, not the next one: `drawImage image, pos, layer:l, a` passes `a` as `scale`, not `alpha`. Label it.
 - `input.justJoinedPlayers` returns ids: add `input.players.find(.id == playerId)` to the app's player list, not a new `Player` (`touch.by` never equals a copy).
 - A `Color` in a string is `#rrggbbaa` (`"{#004979}"` is `"#004979ff"`): a CSS selector for an attribute value (`[stroke='#004979']`) needs the literal.
+- `for i = a to b step -1` counts down over the range `a` to `b` (`b - 1` first, `b` excluded): `for i = n to 0 step -1` is empty, write `for i = 0 to n + 1 step -1`.
+- A `{` in a string literal starts interpolation, also in the pattern of a `Regex` (`[0-9a-f]{7}` becomes `[0-9a-f]7` without an error): write `\{`.
 
 - In Electron's renderer the global `WebView` is Electron's class of the webview element, which hides the library's `WebView`: its static functions must be `inline js`.
 Add new pitfalls to this list in lib/core/general.md.

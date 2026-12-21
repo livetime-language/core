@@ -51,6 +51,7 @@ dynamic HTMLElement
 	
 	string sourceLocation
 	bool hasChildren
+	bool hasStateStyleClasses	// Its class has those of styleWhenHovering or styleWhenFocused
 	File[] files
 	bool complete // Is the resouce completely loaded?
 	
@@ -308,6 +309,7 @@ HtmlKeyboardEvent
 	bool ctrlKey
 	bool metaKey
 	bool altKey
+	bool defaultPrevented         // Did an element (a field inside the element of the handler) handle the key with preventDefault?
 	HTMLElement target        // The element that triggered the event
 	HTMLElement currentTarget // The element to the event handler is attached to
 	stopPropagation           // Mark the event as handled and prevent its parent elements from receiving the event
@@ -488,6 +490,9 @@ global priority low skipInit static class html
 	private string[] styleRules	// The rules html.style adds during a refresh, the stylesheet has exactly these at its end (applyStyleRules)
 	private dynamic appliedStyleRules	// The rules of the last refresh (a Set), unless the stylesheet changed since
 	private string styleSheetText	// Their text, null if the stylesheet changed since
+	private dynamic hoverStyleSheet	// The rules of styleWhenHovering (getClassOfStateStyle), disabled while an item is dragged
+	private dynamic focusStyleSheet	// The rules of styleWhenFocused
+	private dynamic stateStyleClasses	// The class of each of their styles (a Map)
 	private bool refreshInProgress = false
 	private HTMLElement[] elementsToScrollIntoView	// The elements whose scrollIntoView became true during a refresh: they scroll at its end
 	private int refreshCount
@@ -737,7 +742,10 @@ global priority low skipInit static class html
 
 	private js void initStyleSheet
 		this.currentStyleSheet = new CSSStyleSheet()
-		document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.currentStyleSheet]
+		this.hoverStyleSheet = new CSSStyleSheet()
+		this.focusStyleSheet = new CSSStyleSheet()
+		this.stateStyleClasses = new Map
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.currentStyleSheet, this.hoverStyleSheet, this.focusStyleSheet]
 
 	internal js void reset
 		while(document.body.nextSibling) 
@@ -934,12 +942,30 @@ global priority low skipInit static class html
 			element.shadowStyle = null
 		}
 		
-	private js Style getStyleToRevert: Style originalStyle, Style onHover
-		let styleToRevert = {}
-		for(let key in onHover) {
-			styleToRevert[key] = originalStyle[key] || "" 
+	// The class (with a space before it, "" for an empty style) whose rule gives elements a style while the pointer is over them (pseudoClass
+	// "hover") or while they have the focus ("focus"). The browser applies it, so a refresh that sets the element's style again keeps it.
+	// Each style gets its rule once and keeps it. Hover styles need a pointer that hovers: a touch screen would keep them on the element
+	// that was tapped last
+	private js string getClassOfStateStyle: Style style, string pseudoClass
+		let key = pseudoClass
+		for(let property in style) if(style[property] != null) key += ";" + property + ":" + style[property]
+		let className = html.stateStyleClasses.get(key)
+		if(className === undefined) {
+			className = ""
+			if(key != pseudoClass) {
+				const name = pseudoClass + "Style" + html.stateStyleClasses.size, selector = "." + name + ":" + pseudoClass + " {}"
+				const sheet = pseudoClass == "hover" ? html.hoverStyleSheet : html.focusStyleSheet
+				const rule = pseudoClass == "hover" ? sheet.cssRules[sheet.insertRule("\x40media (hover: hover) { " + selector + " }")].cssRules[0] : sheet.cssRules[sheet.insertRule(selector)]
+				// !important to win over the element's own style. Invalid values are left out, like those of the element's own style
+				for(let property in style) if(style[property] != null) {
+					const cssName = property == "cssFloat" ? "float" : property.replace(/[A-Z]/g, "-$&").toLowerCase().replace(/^(webkit|moz)-/, "-$1-")
+					rule.style.setProperty(cssName, style[property], "important")
+				}
+				className = " " + name
+			}
+			html.stateStyleClasses.set(key, className)
 		}
-		return styleToRevert
+		return className
 				
 	js Vector2 getRelativeMousePosition: HtmlEvent event, HTMLElement element
 		let rect = element.getBoundingClientRect()

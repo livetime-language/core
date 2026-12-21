@@ -190,6 +190,8 @@ global static class html
 		if(!getSelection().isCollapsed) getSelection().removeAllRanges()
 		document.documentElement.style.userSelect = "none"
 		html.dragStyleSheet.disabled = false
+		// The pointer passes over other elements, which aren't what the user points at
+		html.hoverStyleSheet.disabled = true
 		d.source.drag(d)
 		d.zone.dragOver(d)
 		// The items dragged along leave their lists before the positions are measured
@@ -333,6 +335,7 @@ global static class html
 	private js void removeDragStyles
 		document.documentElement.style.userSelect = ""
 		html.dragStyleSheet.disabled = true
+		html.hoverStyleSheet.disabled = false
 
 	private js void initDragAndDrop
 		// When the drop preview moves above the visible items of a scrolling list (while it scrolls up), the browser would scroll back to keep

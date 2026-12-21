@@ -725,6 +725,7 @@ importance:5 dynamic Style
 	string scrollBehavior // Specifies whether to smoothly animate the scroll position when a link is clicked
 	implicit Dimension scrollMarginTop // The space above the element when it is scrolled into view
 	string scrollbarWidth // The width of the scrollbar: auto, thin or none (still scrollable)
+	string scrollbarGutter // Whether the space of the scrollbar is kept while there is none: auto or stable
 	string tableLayout // The way to lay out table cells, rows, and columns
 	string tabSize // The length of the tab-character
 	// The horizontal alignment of text. 

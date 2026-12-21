@@ -469,6 +469,18 @@ global transient skipInit unit system
 		const remote = require('@electron/remote')
 		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons:[ok, cancel ?? "Cancel"], defaultId:0, cancelId:1}) == 0
 
+	// Asks the user to choose one of several buttons in a dialog. Returns the index of the chosen button, that of the cancel button if the
+	// user closes the dialog. Browsers can only ask whether to take the first button
+	// Example:
+	//     int choice = system.choose("Overwrite {file}?", ["Overwrite", "Keep Both", "Cancel"])
+	js int choose: string message     // The question
+	               string[] buttons   // The labels of the buttons, the first is the default
+	               int cancel = -1    // The index of the button that cancels, -1 for the last one
+		const cancelId = cancel < 0 ? buttons.length - 1 : cancel
+		if(!system.isElectron) return window.confirm(message + "\n\n" + buttons[0] + "?") ? 0 : cancelId
+		const remote = require('@electron/remote')
+		return remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {type:"question", message, buttons, defaultId:0, cancelId})
+
 	// Shows a message in a dialog with an OK button and waits until the user closes it
 	// Example:
 	//     system.showMessage "Could not save {item.name}"
