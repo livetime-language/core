@@ -5,6 +5,33 @@ json
 		                                     bool indent = false	// indent: one line per value, indented with tabs
 		JSON.stringify(value, null, indent ? "\t" : "")
 
+// CSV and TSV (RFC 4180): a field in double quotes may have the delimiter, line breaks and "" for a quote
+csv
+	// The rows of the text, without a BOM at its start and without empty lines
+	js string[][] parse: string text, string delimiter = ","
+		const rows = [];
+		let row = [], field = "", quoted = false, index = text.charCodeAt(0) == 0xfeff ? 1 : 0;
+		const endRow = () => { row.push(field); if(row.length > 1 || row[0] != "") rows.push(row); row = []; field = ""; };
+		for(; index < text.length; index++) {
+			const character = text[index];
+			if(quoted) {
+				if(character != '"') field += character;
+				else if(text[index + 1] == '"') { field += '"'; index++; }
+				else quoted = false;
+			}
+			else if(character == '"' && field == "") quoted = true;
+			else if(character == delimiter) { row.push(field); field = ""; }
+			else if(character == "\n") endRow();
+			else if(character != "\r") field += character;
+		}
+		if(field != "" || row.length) endRow();
+		return rows;
+
+	// The text of the rows, each ending with lineBreak. A field with the delimiter, a quote or a line break is in quotes
+	js string stringify: string[][] rows, string delimiter = ",", string lineBreak = "\n"
+		const quoted = field => { field = field == null ? "" : String(field); return field.includes(delimiter) || /["\r\n]/.test(field) ? '"' + field.replace(/"/g, '""') + '"' : field; };
+		return rows.map(row => row.map(quoted).join(delimiter) + lineBreak).join("");
+
 interface object
 	inline js string toJson() JSON.stringify(this)
 	inline js dynamic fromJson(string json) JSON.parse(json)

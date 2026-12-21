@@ -96,19 +96,21 @@ transient storage
 		return null;
 
 	// Show a dialog to pick a file to open, returns null if canceled
-	// The file can be passed to readBinaryFile and writeBinaryFile, getFileName returns its name. It is
+	// The file can be passed to readBinaryFile, writeFile and writeBinaryFile, getFileName returns its name. It is
 	// Electron: an absolute path, Web: a FileSystemFileHandle or a File where the File System API is not available (Firefox, Safari, Capacitor)
 	// startIn is the system's folder it shows first: "desktop", "documents", "downloads", "music", "pictures" or "videos" (Electron and the
-	// File System API know these names). Without it, or where the browser can't choose (Firefox, Safari, Capacitor), the system decides
+	// File System API know these names), or on Electron the path of a folder (browsers ignore paths). Without it, or where the browser can't
+	// choose (Firefox, Safari, Capacitor), the system decides
 	async js async dynamic showOpenFilePicker: string description
 		                                       string mimeType
 											   string[] extensions
 											   string startIn = ""
 		if(_global.core && !_global.core.isPremiere) return null;
+		const isFolderPath = /[\/\\]/.test(startIn);
 		if (typeof require === "function") {
 			try {
 				const remote = require("@electron/remote");
-				const defaultPath = startIn ? remote.app.getPath(startIn) : undefined;
+				const defaultPath = isFolderPath ? require("path").normalize(startIn) : startIn ? remote.app.getPath(startIn) : undefined;
 				const result = await remote.dialog.showOpenDialog({defaultPath, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["openFile"]});
 				return result.canceled || !result.filePaths.length ? null : this.normalizePath(result.filePaths[0]);
 			} catch (e) {}
@@ -116,7 +118,7 @@ transient storage
 		if (typeof window === "undefined") return null;
 		if (window.showOpenFilePicker) {
 			try {
-				return (await window.showOpenFilePicker({startIn: startIn || undefined, types: [{description, accept: {[mimeType]: extensions}}]}))[0];
+				return (await window.showOpenFilePicker({startIn: startIn && !isFolderPath ? startIn : undefined, types: [{description, accept: {[mimeType]: extensions}}]}))[0];
 			} catch (e) { return null; }
 		}
 		return await new Promise(resolve => {
@@ -130,15 +132,18 @@ transient storage
 
 	// Show a dialog to pick where to save a file, returns null if canceled
 	// Electron: an absolute path, Web: a FileSystemFileHandle, or an empty Blob named like the suggested name if the File System API is not available,
-	// writeBinaryFile downloads it then (Firefox, Safari). Capacitor has no dialog, it returns the suggested name, a path relative to basePathOrHandle
+	// writeFile and writeBinaryFile download it then (Firefox, Safari). Capacitor has no dialog, it returns the suggested name, a path relative to
+	// basePathOrHandle. startIn: on Electron the path of the folder it shows first (browsers ignore it)
 	async js async dynamic showSaveFilePicker: string suggestedName
 		                                       string description
 											   string mimeType
 											   string[] extensions
+											   string startIn = ""
 		if(_global.core && !_global.core.isPremiere) return null;
 		if (typeof require === "function") {
 			try {
-				const result = await require("@electron/remote").dialog.showSaveDialog({defaultPath: suggestedName, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["createDirectory"]});
+				const defaultPath = startIn ? require("path").join(require("path").normalize(startIn), suggestedName) : suggestedName;
+				const result = await require("@electron/remote").dialog.showSaveDialog({defaultPath, filters: [{name: description, extensions: extensions.map(e => e.replace(".", ""))}], properties: ["createDirectory"]});
 				return result.canceled || !result.filePath ? null : this.normalizePath(result.filePath);
 			} catch (e) {}
 		}
@@ -253,11 +258,16 @@ transient storage
 
 	// Write a utf8 string to relative path using Capacitor/Node/File System API, or IndexedDB if the base path is null.
 	// atomically (Node): writes a temporary file next to it and renames it, so other processes that read the file at the same
-	// time get the old or the new content, never a part of it. The file is then a new one (a symbolic link is replaced by it)
-	async js async void writeFile: string path
+	// time get the old or the new content, never a part of it. The file is then a new one (a symbolic link is replaced by it).
+	// Also to a file returned by a file picker, like writeBinaryFile (a File or Blob is downloaded)
+	async js async void writeFile: dynamic path
 		                           string content
 		                           BasePathType basePath = Custom
 		                           bool atomically = false
+		if (typeof path !== "string") {
+			if (!await this.writeBinaryFile(path, new TextEncoder().encode(content))) throw new Error("Could not write " + this.getFileName(path));
+			return;
+		}
 		return this.runAfterPreviousWriteOfFile(basePath + ":" + this.normalizePath(path), async () => {
 			const base = await this.resolveBase(basePath);
 			switch (this.backend(base)) {

@@ -73,6 +73,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.
 - Stored lambdas are objects: `js` bodies call them with `.invoke(...)`.
+- A dictionary (`Task[string]`) is a JavaScript `Map`: `js` bodies use `get`, `set` and `has` (`dict[key]` reads and writes a property beside its entries).
 - A stored lambda copies the locals it uses: assigning one inside it (`run(() => state = compute())`) changes only its copy, without an error. Assign a member variable.
 - A local variable of a function type (`void(string text) replace = …`) doesn't compile: call the stored field or parameter directly (`spellCheck.replaceContextMenuProblem(replacement)`).
 - Members without parameters that compute their value (`Run run => …`, `int count` with a body) are functions in `js` bodies: call them (`browser.run()`), a field is read as it is.
