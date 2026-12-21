@@ -36,6 +36,9 @@ global static class html
 				element = HTMLElement.create tag
 				element.key = key
 				parentNode.childrenByKey[key] = element
+				if focusInitially
+					system.delay 0
+						element.focus
 				nodesCreated++
 				
 			// Move the element to the current position unless it is already there
