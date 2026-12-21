@@ -149,7 +149,7 @@ global static class html
 	// The hint follows the pointer
 	private js void moveHint
 		const d = html.dragging, s = system.scale
-		if(d.hint) Object.assign(d.hint.style, {position:"fixed", left:(d.x + 12)/s + "px", top:(d.y + 16)/s + "px", zIndex:"1001", pointerEvents:"none", whiteSpace:"nowrap"})
+		if(d.hint) Object.assign(d.hint.style, {position:"fixed", left:(d.x + 24)/s + "px", top:(d.y + 16)/s + "px", zIndex:"1001", pointerEvents:"none", whiteSpace:"nowrap"})
 
 	private startDrag: PointerEvent event, DropZone zone, int index, dynamic pressedItem, float angle
 		if event.button != 0 or dragging or getCursor(event.target) != "move" then return
