@@ -17,7 +17,7 @@ enum TickMode: Interval, AnimationFrame
 global transient skipInit unit system
 	public ticksPerSecond = 0
 	public TickMode tickMode = Interval
-	public resetWhenCodeChanged = true
+	public resetWhenCodeChanged = false	// Whether a replay (new code) empties the page first. Without it the draw updates the elements that are there, so images and filters don't load again and CSS animations go on
 		
 	Vector2 size, nativeSize
 	float scale
@@ -105,14 +105,7 @@ global transient skipInit unit system
 		try
 			this.isDebug = isDebug or hasEditor
 			// print Time.preciseTime - startTime
-			
-			this.referenceSizes = [
-				{500 forWidthBelow:1000 isMobile:true}
-			]
-			this.ticksPerSecond = 0
-			this.tickMode = Interval
-			this.resetWhenCodeChanged = true
-			
+			restoreDefaultSettings
 			initMedia
 
 			await loadFont "OpenSans.woff2"
@@ -138,13 +131,20 @@ global transient skipInit unit system
 		
 	// Load a font file as a css font family. Text that is shown before the font is loaded uses the next font of its font family list
 	// until then, so await the call if the first text needs the font. With a unicodeRange (CSS syntax: "U+F8D0-F8FF"), the font only draws
-	// those characters, the others are drawn by the next font of the list, even if the font has them
+	// those characters, the others are drawn by the next font of the list, even if the font has them. Calling it again (a replay) gets the
+	// face of the first call: the page neither downloads the font again nor collects faces
 	// Example:
 	//     system.loadFont "media/Inter.woff2", family:"Inter"
 	//     div "Hello", fontFamily:"Inter, sans-serif"
 	js async void loadFont: string file, string family = "OpenSans", string unicodeRange = "U+0-10FFFF"
-		let font = new FontFace(family, `url("${_basePath}${file}")`, {display:"swap", unicodeRange});
-		document.fonts.add(font);
+		const key = family + "|" + file + "|" + unicodeRange
+		window._loadedFonts ??= new Map
+		let font = window._loadedFonts.get(key)
+		if(!font || font.status == "error" || !document.fonts.has(font)) {
+			font = new FontFace(family, `url("${_basePath}${file}")`, {display:"swap", unicodeRange});
+			document.fonts.add(font);
+			window._loadedFonts.set(key, font)
+		}
 		await font.load();
 		
 	js void initAll
@@ -153,12 +153,17 @@ global transient skipInit unit system
 		this.isInitialized = true
 		
 	// Starts the app again in the same page (its editor sends it after new code). app.onBeforeReplay ends what the last start began, e.g.
-	// processes: then the statics are new, and new code has replaced the classes (static classes keep their fields until then)
-	async replay
+	// processes: then the statics are new, and new code has replaced the classes (static classes keep their fields until then). The page's
+	// elements stay unless resetWhenCodeChanged: the editor gives the moves of the code since the page's last code (html.moveSourceLocations)
+	async replay: dynamic[] codeMoves = null
 		try
 			app.onBeforeReplay??()
 			sendStringToEditor "start"
 			if resetWhenCodeChanged then html.reset
+			else
+				html.clearGlobalEventHandlers
+				if codeMoves then html.moveSourceLocations codeMoves
+			restoreDefaultSettings
 			initMedia
 			initAll
 			html.resize
@@ -168,6 +173,13 @@ global transient skipInit unit system
 			onError .
 		finally
 			sendFinished
+
+	// Before app.init sets them, also before a replay: a setting the new code no longer sets gets its default
+	private restoreDefaultSettings
+		referenceSizes = [{500 forWidthBelow:1000 isMobile:true}]
+		ticksPerSecond = 0
+		tickMode = Interval
+		resetWhenCodeChanged = false
 
 	inline js void resetStateIndex
 		if(window.reset_state_index != undefined) reset_state_index()

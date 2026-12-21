@@ -342,7 +342,10 @@ global static class html
 		// them in place (scroll anchoring)
 		html.dragStyleSheet = new CSSStyleSheet({disabled:true})
 		html.dragStyleSheet.replaceSync("* { overflow-anchor: none }")
-		document.adoptedStyleSheets = [...document.adoptedStyleSheets, html.dragStyleSheet]
+		// A replay (new code) replaces the sheet of the last init
+		const previous = window._htmlDragStyleSheet
+		window._htmlDragStyleSheet = html.dragStyleSheet
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(sheet => sheet != previous), html.dragStyleSheet]
 		for(const type of ["pointermove", "pointerup", "pointercancel"]) addEventListener(type, ev => {
 			const d = html.dragging
 			if(!d || ev.pointerId != d.pointerId) return

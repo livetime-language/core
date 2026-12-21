@@ -495,7 +495,9 @@ global priority low skipInit static class html
 	private dynamic stateStyleClasses	// The class of each of their styles (a Map)
 	private bool refreshInProgress = false
 	private HTMLElement[] elementsToScrollIntoView	// The elements whose scrollIntoView became true during a refresh: they scroll at its end
-	private int refreshCount
+	private int refreshCount	// The number of the refresh that draws now, which the caches of findNodeToReuse belong to
+	// Counts on in the page, not in the class: new code (a replay) keeps the elements and their caches
+	private inline js int countRefreshInPage => (window._htmlRefreshCount = (window._htmlRefreshCount || 0) + 1)
 	private float lastRefresh // When the last refresh ended (Time.preciseTime)
 	private int refreshTimer  // The delay of the refresh that refreshSoon waits for, 0 if it doesn't wait
 	private void()[] callbacksAfterRefresh	// Of afterRefresh, called at the end of the refresh that draws now
@@ -513,7 +515,7 @@ global priority low skipInit static class html
 		refreshTimer = 0
 		try
 			refreshInProgress = true
-			refreshCount++
+			refreshCount = countRefreshInPage
 			system.resetStateIndex
 			styleRules.clear
 			elementsToScrollIntoView.clear
@@ -740,12 +742,15 @@ global priority low skipInit static class html
 		this.styleSheetText = text
 		this.appliedStyleRules = new Set(this.styleRules)
 
+	// A replay (new code) replaces the sheets of the last init, which would keep their rules
 	private js void initStyleSheet
 		this.currentStyleSheet = new CSSStyleSheet()
 		this.hoverStyleSheet = new CSSStyleSheet()
 		this.focusStyleSheet = new CSSStyleSheet()
 		this.stateStyleClasses = new Map
-		document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.currentStyleSheet, this.hoverStyleSheet, this.focusStyleSheet]
+		const previous = window._htmlStyleSheets ?? []
+		window._htmlStyleSheets = [this.currentStyleSheet, this.hoverStyleSheet, this.focusStyleSheet]
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(sheet => !previous.includes(sheet)), ...window._htmlStyleSheets]
 
 	internal js void reset
 		while(document.body.nextSibling) 

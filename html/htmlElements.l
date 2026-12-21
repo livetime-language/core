@@ -184,6 +184,20 @@ global static class html
 		startNode.sourceLocationsNotFound[sourceLocation] = true
 		return null
 
+	// New code moved the code that drew the page's elements (system.replay): their source locations move with it, so the next refresh reuses
+	// them instead of drawing them anew (their images and filters would load again, their animations start over). A move is {file, start,
+	// end, by}: the text from start to end of the last code changed, the locations from end on (up to the next change) move by "by", those
+	// in the changed text match no code any more. The moves of a file are ordered from the last to the first
+	js void moveSourceLocations: dynamic[] codeMoves
+		const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT)
+		for(let element = walker.nextNode(); element; element = walker.nextNode()) {
+			const location = element.sourceLocation
+			if(!location) continue
+			const colon = location.lastIndexOf(":"), file = location.slice(0, colon), offset = +location.slice(colon + 1)
+			const move = codeMoves.find(move => move.file == file && offset >= move.start)
+			if(move) element.sourceLocation = offset >= move.end ? file + ":" + (offset + move.by) : null
+		}
+
 	// Set the children of a html element with a given id within the draw function.
 	// Useful for filling a placeholder of a template
 	// Example:
