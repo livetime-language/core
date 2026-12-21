@@ -24,7 +24,7 @@ const Medal[] medals = [
 Prefer long, descriptive names over short ones that don't convey fully what they do.
 For function names, prefer verb phrases over nouns (e.g. "findNodeToReuse" instead of "reusableNode").
 # Ask to write migration or backward compatibility
-Only implement migrations or backward compatibility if the user asks you to. If a change requires it, ask the user if you should write and run a one-time script (e.g. to update setting files or the production database) or implment backward compatibility.
+Only implement migrations or backward compatibility if the user asks you to. If a change requires it, ask the user if you should write a one-time script (e.g. to update setting files or the production database) or implement backward compatibility. Run the script yourself for this worktree's database; give the other runs to tell_user_to_run_later (after_merge for the main checkout; for production before_deploy or after_deploy, depending on whether the new version needs it before it runs, each with a dry run if it can have one), never write them in your reply.
 # LiveTime Programming Language
 LiveTime uses indentation with tabs to indicate a block of code. Always use tabs for indentation (never spaces).
 
