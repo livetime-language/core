@@ -45,6 +45,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A local variable or an expression passed to a `Reference` parameter (`editableText model:name` with a local `name`, `commandPalette.set id, isChecked:x != null`) emits an empty argument (`html.editableText(, …)`) without an error from `livetime check`: pass a member variable.
 - An argument substituted into an `inline js` body is captured by the body's own lambda parameter of the same name: `list.filter(other.includes(.))` emits `other.some(a => a._equal(a))` (`.` is `a`), true for any struct when `other` isn't empty. Name the item in a loop instead of `.`.
 - A `for x in list` whose item has a name the JavaScript emitter reserves (`bar`, `foo`, `self`, `window`, `Image`, …: its `reservedNames`) declares it unescaped but uses it as `$bar`: "$bar is not defined". Name the item otherwise.
+- A declaration whose value is a `dynamic` expression clamped with `atLeast` or `atMost` (`float left = box.left atLeast 0`, also `(x - box.left)/box.width atLeast 0 atMost 1`) emits the `let` inside the clamp (`(let left = box.left < 0 ? 0 : let left = box.left)`), a syntax error only `node --check` of the bundle shows: declare the variable, then clamp it in an assignment.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.

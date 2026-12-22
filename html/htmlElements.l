@@ -97,6 +97,9 @@ global static class html
 			if attributes.onPointerOut != null then 	element.onpointerout  = attributes.onPointerOut
 			if attributes.onPointerMove != null then	element.onpointermove = attributes.onPointerMove
 			if attributes.onPointerLeave != null then	element.onpointerleave = attributes.onPointerLeave
+			if attributes.onPointerUp != null then	element.onpointerup = attributes.onPointerUp
+			if attributes.onPointerCancel != null then	element.onpointercancel = attributes.onPointerCancel
+			if attributes.onWheel != null then	element.onwheel = attributes.onWheel
 
 			if attributes.onKeyDown != null then	element.onkeydown = attributes.onKeyDown
 			if attributes.onKeyUp != null then	element.onkeyup = attributes.onKeyUp
