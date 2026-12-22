@@ -298,7 +298,22 @@ app.on('ready', function() {
 });
 
 // Windows and webviews (pages tested in a webview with nodeintegration behave like Electron apps) can use @electron/remote
-app.on('web-contents-created', (_, webContents) => remoteMain.enable(webContents))
+app.on('web-contents-created', (_, webContents) => {
+	remoteMain.enable(webContents);
+	if(webContents.getType() == 'webview') webContents.on('will-frame-navigate', details => urlsNavigatedToByPages.set(webContents, details.url));
+});
+
+// A page of a webview (a Browser panel) opens another app (mailto:, zoommtg:, an unknown scheme asks the system for one) only when it
+// navigates there itself, e.g. a link the user clicks (will-frame-navigate, which urls the app loads don't fire). An address the app
+// loads into it (typed into the address bar, shown by an agent) never does: the panel says it can't be opened. Electron grants the
+// other permissions, as it does without a handler
+const urlsNavigatedToByPages = new WeakMap();
+app.on('session-created', session => session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+	if(permission != 'openExternal' || webContents?.getType() != 'webview') return callback(true);
+	const isNavigatedToByPage = urlsNavigatedToByPages.get(webContents) == details.externalURL;
+	urlsNavigatedToByPages.delete(webContents);
+	callback(isNavigatedToByPage);
+}));
 
 // A webview whose element has onOpenInNewTab (html.webview) asks for it once its page is ready: links it opens in a new tab (Ctrl/Cmd+click,
 // middle-click, target=_blank) go to the element instead of a window (WebView.routeNewTabsToElement). Popups (window.open with a size or
@@ -308,6 +323,8 @@ require('electron').ipcMain.on('webview.routeNewTabsToHost', (event, guestId) =>
 	if(!guest || guest.hostWebContents != event.sender) return;
 	guest.setWindowOpenHandler(({url, disposition}) => {
 		if(disposition != 'foreground-tab' && disposition != 'background-tab' || url == 'about:blank') return {action:'allow'};
+		// A link to another app (mailto:, zoommtg:) opens it, like in Chrome: a tab can't show it, and the app's Browser wouldn't open it
+		if(!/^(https?|file|data|blob|about|javascript):/i.test(url)) { require('electron').shell.openExternal(url).catch(() => {}); return {action:'deny'}; }
 		event.sender.send('webview.openInNewTab', guestId, url, disposition == 'background-tab');
 		return {action:'deny'};
 	});

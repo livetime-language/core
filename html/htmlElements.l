@@ -935,7 +935,7 @@ global static class html
 		            void(string url) onNavigate = null    // Called before the user navigates the page to a new url
 		            void(string url) onUrlChanged = null  // Called after the url of the page changed (including in-page navigations)
 		            void() onLoaded = null                // Called when a page finished loading (also after a reload)
-		            void(string error) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it)
+		            void(string error, bool showsErrorPage) onLoadFailed = null // Called when a page could not be loaded, e.g. "ERR_CONNECTION_REFUSED" (not when another navigation replaced it). showsErrorPage: Chromium's error page shows instead, otherwise (a url of WebView.load it can't navigate to, e.g. an unknown scheme) the page stays as it was
 		            void(string channel, dynamic message) onMessage = null // Called with what the page sends with require("electron").ipcRenderer.sendToHost(channel, message)
 		            void(dynamic params) onContextMenu = null // Called when the user right-clicks the page, with Electron's ContextMenuParams: x and y in the window, linkURL, selectionText, isEditable, …
 		            void() onNewPage = null // Called when another page starts (a navigation or reload, not a navigation within the page), before its scripts run
@@ -978,8 +978,16 @@ global static class html
 					element.onLoaded()
 			// -3 (ERR_ABORTED): another navigation replaced it
 			element.on "did-fail-load"
-				if event.isMainFrame and event.errorCode != -3 and element.onLoadFailed != null
-					element.onLoadFailed(event.errorDescription)
+				if not event.isMainFrame then return
+				element.hasReportedLoadFailure = true
+				if event.errorCode != -3 and element.onLoadFailed != null
+					element.onLoadFailed(event.errorDescription, true)
+			// A first url (src) Chromium can't navigate to at all (an unknown scheme) reports nothing else: the page stays empty. Later ones reject (WebView.load)
+			element.on "did-stop-loading"
+				if element.hasReportedLoadFailure or element.getURL != "" then return
+				element.hasReportedLoadFailure = true
+				if element.onLoadFailed != null
+					element.onLoadFailed("ERR_FAILED", false)
 			element.on "ipc-message"
 				if element.onMessage != null
 					element.onMessage(event.channel, event.args[0])
