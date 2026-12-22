@@ -60,6 +60,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A comment on an indented line below a member variable becomes its body (the variable turns into a function): put comments above it.
 - `switch` cases can't list several values.
 - `switch` on `dynamic` needs a cast: `switch (string)message.type`.
+- A function without parentheses on a `dynamic` value is passed, not called: `statistics.branch.toLowerCase` is the function itself. Assign to a `string` variable first.
 - `(dynamic[])(expr).field` casts `(expr)`: assign to a `dynamic` variable first. An argument `(a or b).member` fails the same way.
 - An object literal can't continue on the next line: set the other fields afterwards.
 - `a or b` of numbers is a `bool` (`(counts[key] or 0) != n` doesn't compile): write `a ? a : b`. Strings and `dynamic` values keep JavaScript's `||`.
