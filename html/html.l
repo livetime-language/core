@@ -335,14 +335,23 @@ HTMLElement WebView
 	native void(string url) onWillNavigate
 	native void(string url) onUrlChanged
 	native void() onLoaded
-	native void(string error) onLoadFailed
+	native void(string error, bool showsErrorPage) onLoadFailed
 	native void(string channel, dynamic message) onMessage
 	native void(dynamic params) onContextMenu
 	native void() onNewPage
 	native void(string url, bool inBackground) onOpenInNewTab
 	native void(int level, string message, int line, string source) onConsoleMessage
 	bool hasHandlers
-	
+	bool hasReportedLoadFailure	// A failure of the page was reported since load was called (did-fail-load, did-stop-loading): its rejection of loadURL isn't reported again
+
+	// Loads another url into a page: setting src would too, but Electron logs each such load that doesn't finish ("Unexpected error while
+	// loading URL": another navigation or reload replaced it, the server didn't answer). Chromium's error page shows most failures and
+	// did-fail-load reports them, before loadURL rejects. A url Chromium can't navigate to at all (an unknown scheme) only rejects: the
+	// page stays as it was, onLoadFailed gets the error without an error page. src then follows only the pages that load (a webview put
+	// into the page again shows the last one). The first page loads through src (no guest yet: loadURL throws)
+	inline js void load(string url) ((webview, address) => { try { webview.hasReportedLoadFailure = false; webview.loadURL(address).catch(error => { const code = /(ERR_\w+) \((-?\d+)\)/.exec(error.message); if(webview.hasReportedLoadFailure || code?.[2] == "-3") return; webview.hasReportedLoadFailure = true; webview.onLoadFailed?.(code ? code[1] : error.message, false) }) } catch { webview.src = address } })(this, url)
+	// The url of the page, "" before one loaded. Only while it is in the page (with a guest)
+	inline js string getURL() this.getURL()
 	inline js void downloadURL(string url) this.downloadURL(url)
 	inline js void goBack() this.goBack()
 	inline js void goForward() this.goForward()
