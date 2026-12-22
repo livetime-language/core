@@ -19,5 +19,7 @@ Avoid JavaScript function bodies in application code if possible. If the core li
 - Register keys that aren't commands with `html.onKeyDown` once in `app.start`, with `whileEditingText:false` for keys text fields need.
 - Work after a draw (measuring its elements, a refresh, showing panels) goes into `html.afterRefresh`, not `delay 0`: a delay can run after another refresh or a replay (`system.replay`).
 - Shift-clicks extend the page's selection: `onPointerDown:if ev.shiftKey then ev.preventDefault`.
+- A drag of your own (`capturePointer` in `onPointerDown`) must `preventDefault` the press: a mouse drag selects text otherwise, and a later press on selected text starts the browser's drag and drop, which cancels the pointer after a few pixels (`pointercancel`).
 - Don't use `userSelect:"none"` on ancestors of inputs: Safari can't type into them.
 - Windows narrower than 1000px get a 500px layout (`system.referenceSizes`).
+- `tabIndex:0` sets no `tabindex` (0 counts as none): a button the keyboard reaches is `div tag:"button"` (Enter and Space click it).

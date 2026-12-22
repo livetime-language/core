@@ -99,6 +99,7 @@ dynamic HTMLElement
 	native void(PointerEvent ev) onpointerout
 	native void(PointerEvent ev) onpointerleave
 	native void(PointerEvent ev) onpointercancel
+	native void(WheelEvent ev) onwheel
 	
 	native void(HtmlKeyboardEvent ev) onkeydown
 	native void(HtmlKeyboardEvent ev) onkeyup
@@ -201,6 +202,8 @@ dynamic HTMLElement
 		}
 		
 	inline js void captureTouch(Touch touch) this.setPointerCapture(touch.id)
+	// The element gets the pointer's events until it is released, also where the pointer moves outside of it
+	inline js void capturePointer(int pointerId) this.setPointerCapture(pointerId)
 
 interface FocusEvent
 	HTMLElement target        // The element that triggered the event
@@ -226,6 +229,9 @@ importance:5 dynamic Attributes
 	native void(PointerEvent ev) onPointerOut = null	// Execute this code when the pointer stops hovering over the element
 	native void(PointerEvent ev) onPointerMove = null	// Execute this code when the pointer moves over the element or its children
 	native void(PointerEvent ev) onPointerLeave = null	// Execute this code when the pointer leaves the element and its children (unlike onPointerOut, not when it moves onto a child)
+	native void(PointerEvent ev) onPointerUp = null	// Execute this code when the pointer is released over the element or its children (anywhere after element.capturePointer)
+	native void(PointerEvent ev) onPointerCancel = null	// Execute this code when the browser takes the pointer over (a touch that scrolls the page, see touchAction)
+	native void(WheelEvent ev) onWheel = null	// Execute this code when the mouse wheel turns or two fingers swipe or pinch on a trackpad (ctrlKey) over the element. Its preventDefault keeps the page from scrolling or zooming
 	native void(HtmlKeyboardEvent ev) onKeyDown = null	// Execute this code when the user presses a key on the keyboard
 	native void(HtmlKeyboardEvent ev) onKeyUp = null	// Execute this code when the user releases a key on the keyboard
 	native void(FocusEvent ev) onBlur = null	// Execute this code when the element loses focus
@@ -249,6 +255,7 @@ HtmlEvent PointerEvent
 	HTMLElement currentTarget // The element to the event handler is attached to
 	int pointerId             // A unique identifier for the pointer causing the event (for example, a finger)
 	PointerType pointerType   // Mouse, Pen, or Touch
+	bool isPrimary            // Is it the first finger that touches the screen? Always true for a mouse
 	int button                // The mouse button that was pressed to trigger the event
 	stopPropagation           // Mark the event as handled and prevent its parent elements from receiving the event
 	preventDefault            // Prevent the default action (for example, showing the context menu on a right click)
@@ -296,6 +303,23 @@ interface DragEvent
 	bool shiftKey
 	bool altKey
 	bool ctrlKey
+	bool metaKey
+	// Inline: methods declared in an interface would replace the browser's
+	inline js void stopPropagation() this.stopPropagation()
+	inline js void preventDefault() this.preventDefault()
+
+// The browser's WheelEvent (an interface: a class would hide the browser's)
+interface WheelEvent
+	HTMLElement target
+	HTMLElement currentTarget
+	float deltaX	// Scrolled to the right
+	float deltaY	// Scrolled down (a pinch: zoomed out)
+	int deltaMode	// The unit of the deltas: 0 pixels, 1 lines, 2 pages
+	int clientX	// The position of the pointer relative to the viewport
+	int clientY
+	bool shiftKey
+	bool altKey
+	bool ctrlKey	// Also of a pinch on a trackpad
 	bool metaKey
 	// Inline: methods declared in an interface would replace the browser's
 	inline js void stopPropagation() this.stopPropagation()

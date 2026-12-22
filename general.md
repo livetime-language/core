@@ -46,6 +46,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - An argument substituted into an `inline js` body is captured by the body's own lambda parameter of the same name: `list.filter(other.includes(.))` emits `other.some(a => a._equal(a))` (`.` is `a`), true for any struct when `other` isn't empty. Name the item in a loop instead of `.`.
 - A `for x in list` whose item has a name the JavaScript emitter reserves (`bar`, `foo`, `self`, `window`, `Image`, …: its `reservedNames`) declares it unescaped but uses it as `$bar`: "$bar is not defined". Name the item otherwise.
 - A string of a `js` body with `{ \"` inside the brackets of a call, on a line outside any `{ }` block of the body (`await run("powershell", ["-Command", "… | ForEach-Object { \"$($_.ProcessId)\" }"])`), makes the compiler read the members after the function as its body: "Unexpected token" in a later member. Inside an `if(…) { }` block it compiles; otherwise avoid braces in the string (`ConvertTo-Json`).
+- A declaration whose value is a `dynamic` expression clamped with `atLeast` or `atMost` (`float left = box.left atLeast 0`, also `(x - box.left)/box.width atLeast 0 atMost 1`) emits the `let` inside the clamp (`(let left = box.left < 0 ? 0 : let left = box.left)`), a syntax error only `node --check` of the bundle shows: declare the variable, then clamp it in an assignment.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
