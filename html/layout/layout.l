@@ -40,6 +40,11 @@ Layout
 	PanelSplit	root = {}	// The arrangement, changed in place
 	Panel[]()	panels = null	// The panels it arranges
 	void()	onChange = null	// The user changed the arrangement or a size: save root
+	// Where the panels are those of a selected item, each item can show its own panels again: the places it showed, the current ones last,
+	// [] for an item that hasn't shown any yet (each switcher shows its first tab). Without it, the switchers show the same places for all
+	// items (PanelSwitcher.history), as switchers with only panels of a sidebar (Panel.tabTogglesVisibility) always do
+	string[]()	itemHistory = null
+	void(string[] history)	setItemHistory = null	// A panel was shown, closed or moved: save the new itemHistory
 	void(PanelSwitcher switcher, bool left) drawToolbar = null	// Draws buttons in the header of a switcher: after its tabs (left) or at its right end
 	void(PanelSwitcher switcher) hideSwitcher = null	// Hides the switcher (Panel.tabTogglesVisibility), e.g. by hiding a sidebar. Without it, its panels get Panel.hidden
 	void(PanelSwitcher switcher, string tooltip) drawDismissButton = null	// Draws the cross of a switcher with the tooltip, which calls dismissShownPanel, e.g. like the buttons of drawToolbar. Without it, the layout draws closeIcon
@@ -70,13 +75,33 @@ Layout
 			if p then found.add p
 		return found
 
-	// The panel a switcher shows: the one it showed last, otherwise its first tab. null if it has none
+	// The panel a switcher shows: the one it showed last (for the selected item: itemHistory), otherwise its first tab. null if it has none
 	Panel findShownPanel: PanelSwitcher switcher, Panel[] all
 		Panel[] present = findPanelsOf(switcher, all)
-		for i to switcher.history.length step -1
-			Panel p = present.find(.placeKey == switcher.history[i])
+		string[] history = usesItemHistory(present) ? itemHistory() : switcher.history
+		for i to history.length step -1
+			Panel p = present.find(.placeKey == history[i])
 			if p then return p
 		return present.find(not .tabHidden)
+
+	// Whether a switcher with these panels shows what the selected item showed last
+	private bool usesItemHistory: Panel[] present => itemHistory != null and present.any(not .tabTogglesVisibility)
+
+	// The switcher shows the place from now on
+	private rememberShownPlace: PanelSwitcher switcher, string key, Panel[] all
+		bool ofItem = usesItemHistory(findPanelsOf(switcher, all))
+		string[] history = ofItem ? itemHistory() : switcher.history
+		if history.last == key then return
+		history = history.filter(. != key)
+		history.add key
+		if ofItem then setItemHistory(history)
+		else switcher.history = history
+
+	// The switcher shows what it showed before the place
+	private forgetShownPlace: PanelSwitcher switcher, string key
+		switcher.history.remove key
+		string[] history = itemHistory != null ? itemHistory() : []
+		if history.includes(key) then setItemHistory(history.filter(. != key))
 
 	// Whether the panel is visible
 	bool isShown: Panel panel
@@ -147,8 +172,7 @@ Layout
 		PanelSwitcher switcher = findSwitcher(panel.placeKey)
 		if switcher
 			Panel previous = findShownPanel(switcher, all)
-			switcher.history.remove panel.placeKey
-			switcher.history.add panel.placeKey
+			rememberShownPlace switcher, panel.placeKey, all
 			if previous != panel and previous and visiblePanels.includes(previous)
 				visiblePanels.remove previous
 				previous.hide
@@ -208,10 +232,10 @@ Layout
 		string key = panel.placeKey
 		Panel[] all = findPanels
 		PanelSwitcher switcher = findSwitcher(key)
-		if switcher and all.includes(panel) then switcher.history.remove key
+		if switcher and all.includes(panel) then forgetShownPlace switcher, key
 		if switcher and not keepPlace and all.none(. != panel and .placeKey == key)
 			switcher.keys.remove key
-			switcher.history.remove key
+			forgetShownPlace switcher, key
 			removeEmptyNodes root
 			notifyChange
 		refresh
@@ -520,7 +544,7 @@ Layout
 	// Moves the place of a panel, which its switcher shows then
 	movePlaceAndShowPanel: string key, PanelDropTarget target
 		movePlaceWithoutShowingPanel key, target
-		findSwitcher(key).history.add key
+		rememberShownPlace findSwitcher(key), key, findPanels
 		refresh
 
 	// Moves the place of a panel without showing it: the switcher it goes into keeps showing its panel (a new one shows it, its only one).
@@ -535,7 +559,7 @@ Layout
 			int sourceIndex = source.keys.indexOf(key)
 			if source == destination and sourceIndex < index then index--
 			source.keys.remove key
-			source.history.remove key
+			forgetShownPlace source, key
 		destination.keys.insert key, index:index
 		if target.position == Between
 			PanelSplit split = cast target.node

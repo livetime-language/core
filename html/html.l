@@ -283,6 +283,9 @@ HtmlEvent
 	// Is CmdOrCtrl down (Cmd on Apple devices, Ctrl everywhere else)?
 	inline js bool isCmdOrCtrl() (html.isAppleDevice() ? this.metaKey : this.ctrlKey)
 
+	// Is CtrlOrAlt down (Ctrl on Apple devices, Alt everywhere else)? On a Mac, Ctrl+click is a right-click: it sends contextmenu, no click
+	inline js bool isCtrlOrAlt() (html.isAppleDevice() ? this.ctrlKey : this.altKey)
+
 	// Did the event happen on the element the handler is attached to, not on one of its children?
 	inline js bool isOnElementItself() this.target == this.currentTarget
 
@@ -338,6 +341,9 @@ HtmlKeyboardEvent
 	HTMLElement currentTarget // The element to the event handler is attached to
 	stopPropagation           // Mark the event as handled and prevent its parent elements from receiving the event
 	preventDefault            // Prevent the default action (for example, showing the context menu on a right click)
+
+	// Is CtrlOrAlt down (Ctrl on Apple devices, Alt everywhere else)?
+	inline js bool isCtrlOrAlt() (html.isAppleDevice() ? this.ctrlKey : this.altKey)
 
 skipInit class Image
 	string previewSrc

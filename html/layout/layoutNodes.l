@@ -12,7 +12,7 @@ LayoutNode PanelSplit
 // Shows a tab for each of its panels and one of them: the one shown last that the layout has
 LayoutNode PanelSwitcher
 	string[]	keys	// Its panels in the order of their tabs
-	string[]	history	// The panels it showed, the current one last
+	string[]	history	// The panels it showed, the current one last (those of a selected item are in Layout.itemHistory)
 
 // The place of a panel that isn't in a switcher (Panel.fixed)
 LayoutNode FixedPanelPlace
