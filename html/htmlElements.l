@@ -1037,8 +1037,9 @@ global static class html
 	                 expand Style style = {}	// The css style of the HTML element
 	                 void() children = null	// The children of the HTML element
 	                 void() windowButtons = null	// Draws the buttons Minimize, Maximize and Close in the app's style instead of the default ones
+	                 bool hasWindowControls = true	// false: the title bar's second row, which only moves the window, below a titleBar with the buttons
 	                 SourceCodeLocation location
-		bool drawsWindowControls = system.isElectron and not system.isWebview and not system.hasNativeTitleBar and not system.isFullScreen
+		bool drawsWindowControls = hasWindowControls and system.isElectron and not system.isWebview and not system.hasNativeTitleBar and not system.isFullScreen
 		attributes.movesWindow = true
 		style.display = flex
 		style.flexDirection = row
