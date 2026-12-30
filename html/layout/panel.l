@@ -17,6 +17,10 @@ Panel
 	// The key of its place in a Layout
 	string placeKey => place or title
 
+	// What kind of panel it is, the most general name first: names the app's toolbars and context menu in the header of its switcher
+	// (Layout.drawToolbar, Layout.showHeaderContextMenu), so panels of a kind share them whatever their titles are (the names of files)
+	string[] commandNames => [title]
+
 	start
 	// It became visible
 	show
@@ -32,6 +36,10 @@ Panel
 	// Tells what the commands of the panel do right now. A Layout calls it before each draw for each of its panels, shown tells whether
 	// the panel is visible: the others can offer commands too
 	setCommands: bool shown
+	// Tells what the commands of its context menu do when the user right-clicks the header of the switcher that shows it: they act on the
+	// panel, not on an item in it
+	setHeaderContextMenuCommands
+		setCommands true
 	// Gives the panel the keyboard focus (Layout.show with focus)
 	focus
 	// The user closes the panel with the cross of its switcher (closeable): remove it from the panels of the Layout and call Layout.close

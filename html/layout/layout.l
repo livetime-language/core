@@ -240,10 +240,14 @@ Layout
 			notifyChange
 		refresh
 
+	// The panel of the switcher used last comes last: a command that several visible panels offer acts on it
 	setCommands: bool shown
 		Panel[] all = findPanels
 		placePanels all
-		for p in all
+		Panel panelInUse = activeSwitcher ? findShownPanel(activeSwitcher, all) : null
+		Panel[] ordered = all.filter(. != panelInUse)
+		if panelInUse then ordered.add panelInUse
+		for p in ordered
 			bool visible = shown and isShown(p)
 			// Panels that become visible start first, as in show
 			if visible and not p.isPanelStarted then p.isPanelStarted = true; p.start
@@ -357,10 +361,10 @@ Layout
 		PanelDropTarget target = drag?.layout == this and drag.target?.node == switcher and drag.target.position == Tab ? drag.target : null
 		// Over tabs, the dragged tab leaves its switcher and a preview with its size shows where it would go
 		string liftedKey = drag?.layout == this and drag.target?.position == Tab ? drag.key : ""
-		HTMLElement element = column class:"layoutNode", flex, overflow:hidden, minWidth:0, minHeight:0, margin:{8 0 8 0}, gap:12
-			// Header
+		HTMLElement element = column class:"layoutNode", flex, overflow:hidden, minWidth:0, minHeight:0, margin:{5 0 8 0}, gap:9
+			// Header, as high as its buttons: the switcher cuts off what is higher
 			// Beside the tabs, the tab goes after the last one
-			row gap:8, alignItems:center, height:24, flexShrink:0, margin:{0 8 0 14}
+			row gap:8, alignItems:center, height:30, flexShrink:0, margin:{0 8 0 14}
 				onDragOver:dragOver ev, {node:switcher, position:Tab, beforeKey:""}
 				onDrop:dropDragged ev
 				onRightClick:if showHeaderContextMenu != null then showHeaderContextMenu(ev, switcher, null)
