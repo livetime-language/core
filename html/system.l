@@ -519,7 +519,7 @@ interface DateTransfer
 	
 MenuItem
 	string label
-	string accelerator
+	string accelerator = null
 	native void() click
 	string type = null
 	string role = null

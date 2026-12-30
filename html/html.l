@@ -287,10 +287,10 @@ HtmlEvent
 	inline js bool isCtrlOrAlt() (html.isAppleDevice() ? this.ctrlKey : this.altKey)
 
 	// Did the event happen on the element the handler is attached to, not on one of its children?
-	inline js bool isOnElementItself() this.target == this.currentTarget
+	inline js bool isOnElementItself() (this.target == this.currentTarget)
 
 	// Is it the contextmenu event of a long press on a touch screen (html.initLongPress), not a right-click?
-	inline js bool isLongPress() this.isLongPress == true
+	inline js bool isLongPress() (this.isLongPress == true)
 		
 	inline Vector2 relativeTouchPosition() html.getRelativeMousePosition(this, this.currentTarget)
 	inline js Vector2 touchPosition() new Vector2(this.clientX/system.scale, this.clientY/system.scale)
