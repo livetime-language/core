@@ -29,6 +29,8 @@ app
 - `closeable`: its switcher's cross calls `close`, which the panel implements (remove it from `panels`, call `layout.close`).
 - `keepsElementsWhileNotShown`: once started, its switcher also draws it while another tab is shown (invisible, same size), so its elements keep their state, e.g. a webview its page. Its `draw` runs then too, before the shown panel's.
 - `tabTogglesVisibility`: its switcher is a sidebar while it shows the panel. A click on its tab while it is shown, or the switcher's cross, hides the switcher (`layout.hideSwitcher`, without it the switcher's panels get `hidden`).
+- `commandNames`: what kind of panel it is (default: the title), to name the toolbars and the context menu the app draws in its switcher's header. Override it where titles vary (files) or panels share them.
+- `setHeaderContextMenuCommands`: binds the commands of that context menu (default: `setCommands true`), for the panel itself, not an item in it.
 - Lifecycle: `start` (first time visible), `show` (became visible), `hide` (no longer visible), `focus`, `setCommands: bool shown`.
 - `drawHeaderItems`: draws into its switcher's header while shown, at the right after `drawToolbar`'s buttons (e.g. a pager).
 
@@ -40,6 +42,7 @@ app
 - `dismissShownPanel switcher`: what the cross at the right end of a switcher's header does. It hides a sidebar, closes a closeable panel, and moves any other panel to the end of the tabs of the largest other switcher that isn't a sidebar's (only then does the switcher have a cross). The focus goes to the panel the switcher shows next, otherwise to the one the other switcher shows: then the switcher's remaining places (kept by `close` with `keepPlace`, or of other items' panels, not of sidebar panels) go there too, so they don't bring the split back.
 - `itemHistory: () => string[]`, `setItemHistory: (history)`: for panels of a selected item: each item shows its own panels again. Return the places the item showed (the current ones last, `[]` at first: then each switcher shows its first tab), save the list `setItemHistory` gets with the item. Without them all items show the same places. Switchers with only sidebar panels (`tabTogglesVisibility`) don't use it.
 - `isShown panel`, `findShownPanel(switcher, findPanels)`, `findSwitcher(placeKey)`.
+- `setCommands` sets the commands of `activeSwitcher`'s panel last, so a command that several visible panels offer acts on that one.
 - `drawToolbar: (switcher, left)`: draws header buttons after the tabs (left) or at the right end.
 - `hideSwitcher: (switcher)`: hides a sidebar: the shown tab with `tabTogglesVisibility` or the cross was clicked. `drawDismissButton: (switcher, tooltip)`: draws the cross that calls `dismissShownPanel`, otherwise the layout draws `closeIcon`.
 - `activeSwitcher`: the switcher that has the keyboard focus or was clicked last, skipping sidebars (shown panel has `tabTogglesVisibility`); panels without a spot go there. `mainSwitcher`: the largest switcher that isn't a sidebar's, used if there's no active switcher; measured after each draw, which is repeated at once when it changes. `tabColor`, `dividerColor`, `minimumSize`.
