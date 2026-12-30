@@ -48,6 +48,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A string of a `js` body with `{ \"` inside the brackets of a call, on a line outside any `{ }` block of the body (`await run("powershell", ["-Command", "… | ForEach-Object { \"$($_.ProcessId)\" }"])`), makes the compiler read the members after the function as its body: "Unexpected token" in a later member. Inside an `if(…) { }` block it compiles; otherwise avoid braces in the string (`ConvertTo-Json`).
 - A declaration whose value is a `dynamic` expression clamped with `atLeast` or `atMost` (`float left = box.left atLeast 0`, also `(x - box.left)/box.width atLeast 0 atMost 1`) emits the `let` inside the clamp (`(let left = box.left < 0 ? 0 : let left = box.left)`), a syntax error only `node --check` of the bundle shows: declare the variable, then clamp it in an assignment.
 - A variable named `arguments` is emitted unescaped (`let arguments = …`), which strict mode forbids, a syntax error only `node --check` of the bundle shows: name it otherwise.
+- The shorthand `{from}` in a dictionary (`string[string] values = {from, to:"b"}`) emits an empty key (`[["", from], ["to", "b"]]`) without an error: write `{from:from, to:"b"}`.
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
@@ -73,6 +74,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - In a subclass of a class of the app (`Base Sub`), `type` is a member: name variables otherwise.
 - Lambdas have implicit parameters (`it`) that hide outer variables: don't name locals `it`.
 - A function `valueOf` of a static class isn't called: its calls get JavaScript's `Object.prototype.valueOf` (the class itself). Name it otherwise.
+- An `onClick:` on a line of its own below the children of an element belongs to the last child, not to the element: write it on the element's line.
 - Inside `onClick:`, `.` is the event: name the loop variables a handler needs.
 - In a one-line lambda, `if c then a; b` puts `b` into the `if`.
 - A lambda argument that starts with the name of a function variable (`onClick:close; save`) passes that variable: call it with `close()`.
