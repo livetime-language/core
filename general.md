@@ -48,6 +48,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A string of a `js` body with `{ \"` inside the brackets of a call, on a line outside any `{ }` block of the body (`await run("powershell", ["-Command", "… | ForEach-Object { \"$($_.ProcessId)\" }"])`), makes the compiler read the members after the function as its body: "Unexpected token" in a later member. Inside an `if(…) { }` block it compiles; otherwise avoid braces in the string (`ConvertTo-Json`).
 - A declaration whose value is a `dynamic` expression clamped with `atLeast` or `atMost` (`float left = box.left atLeast 0`, also `(x - box.left)/box.width atLeast 0 atMost 1`) emits the `let` inside the clamp (`(let left = box.left < 0 ? 0 : let left = box.left)`), a syntax error only `node --check` of the bundle shows: declare the variable, then clamp it in an assignment.
 - A variable named `arguments` is emitted unescaped (`let arguments = …`), which strict mode forbids, a syntax error only `node --check` of the bundle shows: name it otherwise.
+- The word `await` in a nested function of a `js` body (`js string scriptOf` with `socket.onmessage = async ({data}) => { await … }`) makes the function itself async: its callers get a Promise instead of the string, without an error. Write the nested function with `then`.
 - The shorthand `{from}` in a dictionary (`string[string] values = {from, to:"b"}`) emits an empty key (`[["", from], ["to", "b"]]`) without an error: write `{from:from, to:"b"}`.
 
 # LiveTime pitfalls
