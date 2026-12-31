@@ -377,7 +377,8 @@ Layout
 					for p in tabs
 						bool selected = p == shown
 						if target != null and target.beforeKey == p.placeKey then drawTabPreview
-						div p.title, key:p.placeKey, data:{place:p.placeKey}, display:p.placeKey == liftedKey ? Display.none : Display.block, fontSize:10, padding:{0 10 0 10}, height:19, flexShrink:0, whiteSpace:noWrap, draggable:true, scrollIntoView:selected,
+						// The title is text, not HTML: it may be the name of a file or a script of a project from anyone
+						div p.title.replaceAll("&" with "&amp;").replaceAll("<" with "&lt;"), key:p.placeKey, data:{place:p.placeKey}, display:p.placeKey == liftedKey ? Display.none : Display.block, fontSize:10, padding:{0 10 0 10}, height:19, flexShrink:0, whiteSpace:noWrap, draggable:true, scrollIntoView:selected,
 							color:selected ? white : tabColor
 							backgroundColor:selected ? tabColor : transparent
 							border:{1px solid tabColor}
