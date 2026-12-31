@@ -297,6 +297,19 @@ app.on('ready', function() {
 	createMainWindow(urlArgument || 'file://' + __dirname + '/index.html');
 });
 
+// A page with Node.js in a webview (an Electron app in a Browser panel) can have webviews of its own, like in a window: Electron only
+// forbids them with the preference is_webview, which it sets if the type of the options is "webview" when it reads it the second time (the
+// first time decides what kind of contents it creates). Websites don't get them. An Electron update may break it
+const {webContents:allWebContents} = require('electron'), createWebContents = allWebContents.create;
+allWebContents.create = options => {
+	if(options?.type == 'webview' && options.nodeIntegration) {
+		let reads = 0;
+		options.webviewTag = true;
+		Object.defineProperty(options, 'type', {enumerable:true, configurable:true, get:() => reads++ ? 'webviewWithWebviews' : 'webview'});
+	}
+	return createWebContents(options);
+};
+
 // Windows and webviews (pages tested in a webview with nodeintegration behave like Electron apps) can use @electron/remote
 app.on('web-contents-created', (_, webContents) => {
 	remoteMain.enable(webContents);

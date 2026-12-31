@@ -87,6 +87,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A `void()` assigned to a field drops the Promise of an async lambda.
 - `new SomeClass()` in `js` bodies gets no field defaults (LiveTime passes them at its call sites): create LiveTime objects in LiveTime code.
 - `inline js` functions are inlined, not emitted: JavaScript can't call them.
+- Functions called from `js` bodies get no default arguments (LiveTime fills them in at its call sites), they are `undefined` there: pass all of them or set them in the body.
 - A function that only `js` bodies call is not emitted: call it from LiveTime code too, or write its logic in the `js` body.
 - Inline members of event types must be `inline js` with `this.`.
 - An `interface` of a browser type (`DragEvent`) gets its methods on the browser's prototype, replacing them: declare them `inline js`. A class of that name hides the browser's.
