@@ -4,7 +4,6 @@ remoteMain.initialize()
 
 const isDebug = process.argv.includes("debug");
 const shouldOpenDevTools = process.argv.includes("devTools");
-const inBackground = process.argv.includes("background");	// For tests: the window stays hidden, so it never takes the focus or covers other windows
 // e.g. electron dist/pb_public http://localhost:24000. It must be the last argument: on Windows, Electron quits before it runs anything
 // (exit code -1, no output) when another argument follows a url
 const urlArgument = process.argv.find(arg => /^(https?|file):\/\//.test(arg));
@@ -13,13 +12,13 @@ const urlArgument = process.argv.find(arg => /^(https?|file):\/\//.test(arg));
 // DocumentPolicyIncludeJSCallStacksInCrashReports: the log of a hung page gets its JavaScript call stack (handleFailuresOfPage)
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,DocumentPolicyIncludeJSCallStacksInCrashReports');
 if(isDebug) app.commandLine.appendSwitch('remote-debugging-port', '5198');
-if(inBackground) app.dock?.hide();	// No Dock icon on macOS
 
 // Chromium's data of the sessions (cookies, localStorage, IndexedDB, …) can only be open in one process: in a second instance of the app
 // with the same data folder (e.g. a debug build next to the app that is running) the pages would keep it in memory and lose it when it
 // quits. So each instance that runs at the same time gets a folder of its own: the first one the standard folder, others "<folder> 2",
 // "<folder> 3", … which they keep across restarts while the instances before them run. A folder is in use while the process in its file
-// "instance" runs (not requestSingleInstanceLock: after it failed once, "ready" never comes)
+// "instance" runs (not requestSingleInstanceLock: after it failed once, "ready" never comes). The file goes when the instance quits: the
+// system may give its pid to another process later, and the folder would seem in use
 const fs = require('fs'), userData = app.getPath('userData');
 for(let instance = 2; ; instance++) {
 	const folder = app.getPath('userData'), pid = Number(fs.existsSync(folder + "/instance") && fs.readFileSync(folder + "/instance", "utf8"));
@@ -33,6 +32,8 @@ for(let instance = 2; ; instance++) {
 	app.setPath('userData', `${userData} ${instance}`);
 	app.setPath('sessionData', `${userData} ${instance}`);
 }
+const releaseDataFolder = () => fs.rmSync(app.getPath('userData') + "/instance", {force:true});
+app.on('quit', releaseDataFolder);
 // Native crashes of the app's processes leave a minidump in "Crashpad" of the app's data, never uploaded
 app.setPath('crashDumps', require('path').join(app.getPath('userData'), "Crashpad"));
 require('electron').crashReporter.start({uploadToServer:false});
@@ -92,24 +93,24 @@ global.interceptCopilotKey = intercept => {
 // says why; one that ends again within 10 s of that (e.g. at every start) and one that fails to load get an error page with a Reload
 // button instead, so it never reloads in a loop. A page that hangs gets the choice to wait or reload. On Windows the exit of a page's process
 // can hang (e.g. after V8 aborted it): its memory is freed, but no render-process-gone comes and forcefullyCrashRenderer does nothing,
-// so a new window from createWindow replaces the window. Tests ("background") get no dialogs.
+// so a new window from createWindow replaces the window.
 // Each of these goes into "crashes.log" in the app's data with what tells its cause: the last 200 lines of the page's console (with its
 // uncaught errors, collected here, so they outlast the page), the memory of the page's process every 30 s of the last 5 minutes and, of a
 // hang, the JavaScript call stack. Collecting costs the main process an array entry per console line and one getAppMetrics every 30 s
-const descriptionsOfPageEndings = {crashed:"crashed", oom:"ran out of memory", killed:"was ended by the system", "launch-failed":"could not be started",
+const descriptionsOfPageEndings = {"clean-exit":"ended", crashed:"crashed", oom:"ran out of memory", killed:"was ended by the system", "launch-failed":"could not be started",
 	"integrity-failure":"failed the code integrity check", "abnormal-exit":"ended unexpectedly", "memory-eviction":"was ended to free memory"};
+// Quitting, logging off and shutting down (Windows) may end the page's process before the window: no reload, no dialog that holds them up
+let isQuitting = false;
+app.on('before-quit', () => isQuitting = true);
 function handleFailuresOfPage(window, createWindow) {
-	const {dialog, ipcMain, shell} = require('electron'), os = require('os'), webContents = window.webContents;
+	const {dialog, shell} = require('electron'), os = require('os'), webContents = window.webContents;
 	const logPath = require('path').join(app.getPath('userData'), "crashes.log");
-	let pageUrl = "", lastAutomaticReload = 0, isQuitting = false, isReloadingHungPage = false, hungPageDialog = null;
-	// Quitting, logging off and shutting down (Windows) may end the page's process before the window: no reload, no dialog that holds them up
-	app.on('before-quit', () => isQuitting = true);
-	window.on('session-end', () => isQuitting = true);
+	let pageUrl = "", lastAutomaticReload = 0, isReloadingHungPage = false, hungPageDialog = null;
+	window.on('session-end', () => { isQuitting = true; releaseDataFolder() });	// The app gets no quit event then
 	// The last page the window started to load other than the error page: the one to load again
 	webContents.on('did-start-navigation', ({url, isMainFrame, isSameDocument}) => {
 		if(isMainFrame && !isSameDocument && !url.startsWith("data:")) pageUrl = url;
 	});
-	const loadPage = url => webContents.loadURL(url).catch(() => {});	// A failure shows through did-fail-load
 
 	// Ring buffers: count is the number of entries ever added, the oldest one is at count % capacity once they are full
 	const consoleLines = [], memorySamples = [];
@@ -153,15 +154,14 @@ function handleFailuresOfPage(window, createWindow) {
 	};
 
 	const showError = async (message, parent = window) => {
-		if(inBackground) return;
-		const {response} = await dialog.showMessageBox(parent, {type:"error", message, detail:`Its log: ${logPath}`, buttons:["OK", "Show Log"], defaultId:0}).catch(() => ({response:0}));
+		const {response} = await dialog.showMessageBox(parent, {type:"error", message, detail:`Its log: ${logPath}`, buttons:["OK", "Show Log"], cancelId:0, defaultId:0}).catch(() => ({response:0}));
 		if(response == 1) shell.showItemInFolder(logPath);
 	};
-	// The error page has Node.js like the app's page (webPreferences): its buttons send to ipcMain. Its top moves the window, which may have no title bar
+	// The error page has Node.js like the app's page (webPreferences): its buttons send to webContents.ipc. Its top moves the window, which may have no title bar
 	const showErrorPage = message => {
 		const escapeHtml = text => text.replace(/[&<>"]/g, character => `&#${character.charCodeAt(0)};`);
 		const drawButton = (label, channel) => `<button style="font:inherit; padding:6px 16px" onclick="require('electron').ipcRenderer.send('${channel}')">${label}</button>`;
-		loadPage("data:text/html;charset=utf-8," + encodeURIComponent(`<!DOCTYPE html><title>${escapeHtml(app.getName())}</title>
+		webContents.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(`<!DOCTYPE html><title>${escapeHtml(app.getName())}</title>
 			<body style="margin:0; height:100vh; display:flex; align-items:center; justify-content:center; font:14px system-ui, sans-serif; color-scheme:light dark">
 			<div style="position:fixed; top:0; left:0; right:0; height:40px; -webkit-app-region:drag"></div>
 			<div style="max-width:520px; padding:24px"><h2 style="margin:0 0 8px; font-weight:600">The app's page stopped</h2>
@@ -169,9 +169,9 @@ function handleFailuresOfPage(window, createWindow) {
 			<p style="margin:0 0 20px; opacity:.7; overflow-wrap:anywhere">Its log: ${escapeHtml(logPath)}</p>
 			<div style="display:flex; gap:8px">${drawButton("Reload", "errorPage.reload")}${drawButton("Show Log", "errorPage.showLog")}${drawButton("Quit", "errorPage.quit")}</div></div>`));
 	};
-	ipcMain.on('errorPage.reload', event => event.sender == webContents && loadPage(pageUrl));
-	ipcMain.on('errorPage.showLog', event => event.sender == webContents && shell.showItemInFolder(logPath));
-	ipcMain.on('errorPage.quit', event => event.sender == webContents && app.quit());
+	webContents.ipc.on('errorPage.reload', () => webContents.loadURL(pageUrl));
+	webContents.ipc.on('errorPage.showLog', () => shell.showItemInFolder(logPath));
+	webContents.ipc.on('errorPage.quit', () => app.quit());
 
 	// The new window loads the page with the bounds of this one, maximized or in full screen like it
 	const replaceWindow = () => {
@@ -181,25 +181,25 @@ function handleFailuresOfPage(window, createWindow) {
 		const replacement = createWindow(pageUrl);
 		replacement.setBounds(window.getNormalBounds());
 		if(window.isFullScreen()) replacement.setFullScreen(true);
-		else if(window.isMaximized() && !inBackground) replacement.maximize();
+		else if(window.isMaximized()) replacement.maximize();
 		window.destroy();
 		return replacement;
 	};
 
 	webContents.on('render-process-gone', (event, {reason, exitCode}) => {
 		hungPageDialog?.abort();
-		if(reason == "clean-exit" || isQuitting || window.isDestroyed()) return;
+		if(isQuitting || window.isDestroyed()) return;
 		if(isReloadingHungPage) {
 			isReloadingHungPage = false;
-			return loadPage(pageUrl);
+			return webContents.loadURL(pageUrl);
 		}
-		const isAgain = Date.now() - lastAutomaticReload < 10000;
+		const endedRightAfterReload = Date.now() - lastAutomaticReload < 10000;
 		// Windows' exit codes are NTSTATUS values, known by their hex form (0xc0000005: access violation)
-		const message = `The app's page ${descriptionsOfPageEndings[reason] ?? reason} (exit code ${exitCode}${process.platform == "win32" ? `, 0x${(exitCode >>> 0).toString(16)}` : ""})${isAgain ? " again right after it was reloaded" : ""}`;
+		const message = `The app's page ${descriptionsOfPageEndings[reason] ?? reason} (exit code ${exitCode}${process.platform == "win32" ? `, 0x${(exitCode >>> 0).toString(16)}` : ""})${endedRightAfterReload ? " again right after it was reloaded" : ""}`;
 		appendToCrashLog(message);
-		if(isAgain) return showErrorPage(message + ".");
+		if(endedRightAfterReload) return showErrorPage(message + ".");
 		lastAutomaticReload = Date.now();
-		loadPage(pageUrl);
+		webContents.loadURL(pageUrl);
 		showError(`${message} and was reloaded.`);
 	});
 	webContents.on('did-fail-load', (event, errorCode, errorDescription, url, isMainFrame) => {
@@ -217,7 +217,7 @@ function handleFailuresOfPage(window, createWindow) {
 	window.on('unresponsive', async () => {
 		if(hasProcessOfPageEnded()) return replaceWindowOfEndedPage();
 		collectCallStack().then(callStack => appendToCrashLog("The app's page isn't responding", callStack));
-		if(inBackground || hungPageDialog) return;
+		if(hungPageDialog) return;
 		hungPageDialog = new AbortController();
 		const {response} = await dialog.showMessageBox(window, {type:"warning", message:"The app's page isn't responding", buttons:["Wait", "Reload"], cancelId:0, defaultId:0,
 			detail:`It may still be busy. Reloading it stops what it is doing, also its agents and terminals.\nIts log: ${logPath}`, signal:hungPageDialog.signal}).catch(() => ({response:0}));
@@ -254,7 +254,6 @@ function createMainWindow(url) {
 		height:	585,
 		icon:	__dirname + '/icon-v1.png',
 		acceptFirstMouse:	true,
-		show:	!inBackground,
 		titleBarStyle:	titleBarStyle,
 		webPreferences: { 
 			nodeIntegration:	true,
@@ -270,13 +269,6 @@ function createMainWindow(url) {
 	});
 	
 	mainWindow.setMenu(null);
-
-	// The page of a hidden window has no focus (document.hasFocus) and paints one frame per second once it was reloaded.
-	// With the emulated focus it behaves like the page of the frontmost window, also for other DevTools clients
-	if(inBackground) {
-		mainWindow.webContents.debugger.attach();
-		mainWindow.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', {enabled:true});
-	}
 
 	// Electron has no Bluetooth device chooser: navigator.bluetooth.requestDevice gets the first matching device
 	mainWindow.webContents.on('select-bluetooth-device', (event, devices, callback) => {
