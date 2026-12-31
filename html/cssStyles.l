@@ -690,6 +690,7 @@ importance:5 dynamic Style
 	string navLeft // Where to navigate when using the arrow-left navigation key
 	string navRight // Where to navigate when using the arrow-right navigation key
 	string navUp // Where to navigate when using the arrow-up navigation key
+	string aspectRatio // The preferred ratio of width to height, e.g. "16 / 9". An image has its height before it is loaded
 	ObjectFit objectFit // Specifies how the contents of a replaced element should be fitted its box
 	string objectPosition // Specifies the alignment of the replaced element inside its box
 	float opacity // The opacity level for an element
