@@ -52,6 +52,10 @@ Layout
 	string	closeIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"	// The cross of a switcher (dismissShownPanel), drawn in tabColor
 	Color	tabColor = #004979
 	Color	dividerColor = #00000018
+	float	panelMargin = 8	// Left and right of the panels, which can reach into it with negative margins, e.g. for a scrollbar
+	float	tabsMarginLeft = 20	// Left of the tabs of a switcher
+	const float	tabsOverhang = 6	// Tabs scrolled to the left are cut off this far left of where the first one starts
+	float	toolbarMarginRight = 8	// Right of the buttons at the right end of the header of a switcher (drawToolbar, the cross)
 	float	minimumSize = 120	// Resizing keeps nodes at least this wide or high, a column with an autoWidth panel is at least this wide
 	PanelSwitcher	mainSwitcher	// The largest switcher that isn't a sidebar's, measured after each draw
 	PanelSwitcher	activeSwitcher	// The switcher that has the keyboard focus or was clicked last, not one of a sidebar (Panel.tabTogglesVisibility): new panels go there
@@ -261,7 +265,7 @@ Layout
 		Panel[] all = findPanels
 		placePanels all
 		html.style ".layoutTabs::-webkit-scrollbar", "display:none"
-		html.style ".layoutTabs", "scrollbar-width:none"
+		html.style ".layoutTabs", "scrollbar-width:none; scroll-padding:0 0 0 {tabsOverhang}px"
 		Panel[] previouslyVisible = visiblePanels
 		visiblePanels = []
 		drawnSwitchers = []
@@ -353,10 +357,10 @@ Layout
 					dragOver ev, {node:split, position:Between, index:childIndex, extent:(before + after) / 4}
 				onDrop:dropDragged ev
 
-	// The tabs of the panels, the toolbars, the cross (dismissShownPanel) and the panel it shows. The left and right margins are the
-	// padding of the panel, so a panel can reach into them. The tabs scroll horizontally if they don't fit. A click on the tab of the shown
-	// panel hides the switcher if the panel has tabTogglesVisibility, as its cross does. The cross is drawn for a sidebar, a closeable panel
-	// and a panel that can move to another switcher that isn't a sidebar's
+	// The tabs of the panels, the toolbars, the cross (dismissShownPanel) and the panel it shows. The left and right margins of the panel
+	// (panelMargin) are the padding of its parent, so a panel can reach into them. The tabs scroll horizontally if they don't fit. A click
+	// on the tab of the shown panel hides the switcher if the panel has tabTogglesVisibility, as its cross does. The cross is drawn for a
+	// sidebar, a closeable panel and a panel that can move to another switcher that isn't a sidebar's
 	void drawSwitcher: PanelSwitcher switcher, Panel[] all, string flex
 		Panel shown = findShownPanel(switcher, all)
 		Panel[] tabs = (findPanelsOf(switcher, all)).filter(not .tabHidden)
@@ -367,18 +371,18 @@ Layout
 		HTMLElement element = column class:"layoutNode", flex, contain:"inline-size", overflow:hidden, minWidth:0, minHeight:0, margin:{5 0 8 0}, gap:9
 			// Header, as high as its buttons: the switcher cuts off what is higher
 			// Beside the tabs, the tab goes after the last one
-			row gap:8, alignItems:center, height:30, flexShrink:0, margin:{0 8 0 14}
+			row gap:8, alignItems:center, height:30, flexShrink:0, margin:{0 toolbarMarginRight 0 tabsMarginLeft - tabsOverhang}
 				onDragOver:dragOver ev, {node:switcher, position:Tab, beforeKey:""}
 				onDrop:dropDragged ev
 				onRightClick:if showHeaderContextMenu != null then showHeaderContextMenu(ev, switcher, null)
-				HTMLElement tabsElement = row class:"layoutTabs", gap:8, alignItems:center, alignSelf:stretch, minWidth:0, overflowX:auto, padding:{0 6 0 6}
+				HTMLElement tabsElement = row class:"layoutTabs", gap:8, alignItems:center, alignSelf:stretch, minWidth:0, overflowX:auto, paddingLeft:tabsOverhang
 					onDragOver:dragOver ev, {node:switcher, position:Tab, beforeKey:findClosestTab(ev.currentTarget, ev.clientX + drag.toCenterX, drag.tabWidth)}
 					onDrop:dropDragged ev
 					for p in tabs
 						bool selected = p == shown
 						if target != null and target.beforeKey == p.placeKey then drawTabPreview
 						// The title is text, not HTML: it may be the name of a file or a script of a project from anyone
-						div p.title.replaceAll("&" with "&amp;").replaceAll("<" with "&lt;"), key:p.placeKey, data:{place:p.placeKey}, display:p.placeKey == liftedKey ? Display.none : Display.block, fontSize:10, padding:{0 10 0 10}, height:19, flexShrink:0, whiteSpace:noWrap, draggable:true, scrollIntoView:selected,
+						div p.title.replaceAll("&" with "&amp;").replaceAll("<" with "&lt;"), key:p.placeKey, data:{place:p.placeKey}, display:p.placeKey == liftedKey ? Display.none : Display.block, fontSize:10, padding:{0 10 0 10}, height:19, flexShrink:0, whiteSpace:noWrap, draggable:true,
 							color:selected ? white : tabColor
 							backgroundColor:selected ? tabColor : transparent
 							border:{1px solid tabColor}
@@ -392,6 +396,7 @@ Layout
 							onRightClick:if showHeaderContextMenu != null then showHeaderContextMenu(ev, switcher, p)
 					if target != null and (target.beforeKey == "" or tabs.none(.placeKey == target.beforeKey)) then drawTabPreview
 				scrollWithWheel tabsElement
+				html.afterRefresh keepTabInView(tabsElement, shown.placeKey)
 				if drawToolbar != null then drawToolbar switcher, true
 				div flex:1
 				if drawToolbar != null then drawToolbar switcher, false
@@ -405,10 +410,10 @@ Layout
 							color:tabColor, styleWhenHovering:{backgroundColor:"#0000000b"}, onClick:dismissShownPanel switcher
 			// The panel. Those that keep their elements while not shown come first, each in an element of its own that never moves (a webview
 			// that moves loads its page again) and covers the space of the shown panel, also while invisible: they keep their size
-			row flex:1, minHeight:0, overflow:hidden, padding:{0 8 0 8}, position:relative
+			row flex:1, minHeight:0, overflow:hidden, padding:{0 panelMargin 0 panelMargin}, position:relative
 				for p in findPanelsOf(switcher, all)
 					if p.keepsElementsWhileNotShown and (p == shown or p.isPanelStarted)
-						div key:p.placeKey, display:flex, position:absolute, top:0, bottom:0, left:8, right:8, visibility:p == shown ? "visible" : "hidden"
+						div key:p.placeKey, display:flex, position:absolute, top:0, bottom:0, left:panelMargin, right:panelMargin, visibility:p == shown ? "visible" : "hidden"
 							p.draw
 				if not shown.keepsElementsWhileNotShown then shown.draw
 				drawDropZone switcher, centerAllowed:true
@@ -654,6 +659,22 @@ Layout
 		addEventListener("pointermove", onMove, true)
 		addEventListener("pointerup", onEnd, true)
 		addEventListener("pointercancel", onEnd, true)
+
+	// Scrolls the tab of the shown panel into view when another panel is shown, and when the tabs get more or less room (also without a
+	// refresh, e.g. while an edge is dragged) or the tabs before it change. Not otherwise: the user scrolls the tabs too
+	private js void keepTabInView: HTMLElement tabs, string shownKey
+		tabs.shownKey = shownKey
+		tabs.scrollToShownTab ??= () => {
+			const tab = [...tabs.children].find(child => child.getAttribute("place") == tabs.shownKey)
+			if(!tab?.offsetWidth || Layout.drag) return
+			const position = [tabs.shownKey, tabs.clientWidth, tab.offsetLeft, tab.offsetWidth].join()
+			if(position == tabs.positionOfShownTab) return
+			tabs.positionOfShownTab = position
+			tab.scrollIntoView({block:"nearest"})
+		}
+		tabs.roomObserver ??= new ResizeObserver(tabs.scrollToShownTab)
+		tabs.roomObserver.observe(tabs)
+		tabs.scrollToShownTab()
 
 	// The vertical wheel of a mouse scrolls the tabs horizontally
 	private js void scrollWithWheel: HTMLElement tabs

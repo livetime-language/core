@@ -96,6 +96,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `inline` functions substitute their argument expressions: assigning to a field of a parameter changes nothing, and a parameter used more than once evaluates its argument each time unless it is declared `ensureSingleExecution` (`atLeast`, `mod`).
 - `list.includes(x)` on objects throws if `x` is null.
 - A struct read from a list is a copy: change items in `for s in list` or assign the copy back.
+- `{0 -2 6 -2}` without commas subtracts (`{0-2, 6-2}`): write `margin:{top:0 right:-2 bottom:6 left:-2}`.
 - A method redeclared in a subclass extends the base method (the base runs first); with `override` it replaces it.
 - `object.fromYaml` uses YAML 1.2 (`yes` is a string) and returns plain objects unless a mapping is tagged with a class name.
 - An unlabeled argument goes to the first free parameter of its type, not the next one: `drawImage image, pos, layer:l, a` passes `a` as `scale`, not `alpha`. Label it.
