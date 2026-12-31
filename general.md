@@ -49,6 +49,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - A declaration whose value is a `dynamic` expression clamped with `atLeast` or `atMost` (`float left = box.left atLeast 0`, also `(x - box.left)/box.width atLeast 0 atMost 1`) emits the `let` inside the clamp (`(let left = box.left < 0 ? 0 : let left = box.left)`), a syntax error only `node --check` of the bundle shows: declare the variable, then clamp it in an assignment.
 - A variable named `arguments` is emitted unescaped (`let arguments = …`), which strict mode forbids, a syntax error only `node --check` of the bundle shows: name it otherwise.
 - The shorthand `{from}` in a dictionary (`string[string] values = {from, to:"b"}`) emits an empty key (`[["", from], ["to", "b"]]`) without an error: write `{from:from, to:"b"}`.
+- `\u{1f3fb}` (hexadecimal digits that look like a number with a suffix) in a regex literal of a `js` body is emitted as `\u{1.03.0b}`, a syntax error only `node --check` of the bundle shows: write a property (`\p{Emoji_Modifier}`) or the surrogates (`\ud83c\udffb`).
 
 # LiveTime pitfalls
 - Only files directly in `src/` are compiled, not files in subfolders.
