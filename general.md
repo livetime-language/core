@@ -28,8 +28,8 @@ Only implement migrations or backward compatibility if the user asks you to. If 
 # LiveTime Programming Language
 LiveTime uses indentation with tabs to indicate a block of code. Always use tabs for indentation (never spaces).
 
-# Compile
-Check your code with "livetime check", build with "livetime build".
+# Build and test
+Build, run and test the app with the tool build_and_test after each change, it returns any compiler errors or runtime errors. Run "livetime build" only if you need the compiled JavaScript file or don't have build_and_test.
 
 # LiveTime bugs
 If you find a bug in the LiveTime compiler, add it to this section in lib/core/general.md. Append a test that reproduces it to /Users/heiko/Projects/LiveTime3/src/compiler.livetime.test and add a task to the LiveTime3 project. The task should include removing any workaround in the codebase and the bug's entry in general.md.
@@ -42,7 +42,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - `a ?? b` isn't null-coalescing: in an assignment it is "Unexpected token", as an argument of a command call (`input a ?? b, width:…`) it compiles without a problem into two arguments, `a` unresolved (`_global.a`). Write `a != null ? a : b`.
 - An `inline` function that passes its `string` parameter on to a `Reference<string>` parameter (`editableText model`) emits an empty argument (`html.editableText(, …)`), a syntax error only `node --check` of the bundle shows: call the function that takes the `Reference` directly.
 - An `inline` function that passes its `void()` parameter on to a function that isn't inline (`editableText …, onClick`) emits the lambda's body as a bare block, not a lambda: call that function directly.
-- A local variable or an expression passed to a `Reference` parameter (`editableText model:name` with a local `name`, `commandPalette.set id, isChecked:x != null`) emits an empty argument (`html.editableText(, …)`) without an error from `livetime check`: pass a member variable.
+- A local variable or an expression passed to a `Reference` parameter (`editableText model:name` with a local `name`, `commandPalette.set id, isChecked:x != null`) emits an empty argument (`html.editableText(, …)`) without a compiler error: pass a member variable.
 - An argument substituted into an `inline js` body is captured by the body's own lambda parameter of the same name: `list.filter(other.includes(.))` emits `other.some(a => a._equal(a))` (`.` is `a`), true for any struct when `other` isn't empty. Name the item in a loop instead of `.`.
 - A `for x in list` whose item has a name the JavaScript emitter reserves (`bar`, `foo`, `self`, `window`, `Image`, …: its `reservedNames`) declares it unescaped but uses it as `$bar`: "$bar is not defined". Name the item otherwise.
 - A string of a `js` body with `{ \"` inside the brackets of a call, on a line outside any `{ }` block of the body (`await run("powershell", ["-Command", "… | ForEach-Object { \"$($_.ProcessId)\" }"])`), makes the compiler read the members after the function as its body: "Unexpected token" in a later member. Inside an `if(…) { }` block it compiles; otherwise avoid braces in the string (`ConvertTo-Json`).
@@ -56,7 +56,7 @@ If you find a bug in the LiveTime compiler, add it to this section in lib/core/g
 - Library files are merged alphabetically: a file that adds to a unit (`unit html`) and sorts before the unit's own file breaks it. Start it with `global static class html`.
 - Static classes are initialized before the other classes: a field of a static class whose value reads a `const` list or object of another class (directly or in an object literal) gets `undefined`. Declare the `const` in the static class, above the field.
 - Bundles are strict mode: assigning to an undeclared variable throws (use `window.x` in `js` bodies).
-- If the app stays empty, run `node --check dist/pb_public/main-v<N>.js`.
+- If the console shows a SyntaxError or the app stays empty, the compiler emitted invalid JavaScript without an error: run `livetime build`, then `node --check dist/pb_public/main-v<N>.js` shows the line.
 - Arguments continued on the next line need a trailing comma.
 - Continued parameters must align under the first parameter, otherwise they become the body.
 - A comment on an indented line below a member variable becomes its body (the variable turns into a function): put comments above it.

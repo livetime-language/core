@@ -10,11 +10,11 @@ disable-model-invocation: true
 
 2. Think hard and output a list of hypothesis of all possible causes of the problem.
 
-3. Add extensive print statements to the code that help you comfirm or disprove your hypotheses. For example:
+3. Add extensive print statements to the code that help you confirm or disprove your hypotheses. For example:
 
 Player
 	tick
-		positon += direction
+		position += direction
 		print "{this} moved in {direction} to {position}"
 
 4. Write unit tests in the static class "tests" in a new file in the "tests" folder (for example "tests/playerMovement.l"). The tests should use these functions to simulate user input: click, drag, hover, moveLeftStickTo, etc. For example:
@@ -26,7 +26,7 @@ tests
 		wait 10 frames
 		expect bluePlayer.gridPos toBe {1,0}
 
-5. Use "npm run test" to run all tests.
+5. Use "livetime test" to run all tests.
 
 6. Carefully analyze the output of your print statements. The goal is to confirm one of your hypothesis. Repeat steps 1-6 until you can confirm one of your hypothesis.
 

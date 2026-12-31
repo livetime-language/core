@@ -21,7 +21,7 @@ tests
 		click pos(1,0) by players[0]
 		expect app.grid[1,0].pieceType == Pawn
 
-2. Use "npm run test" to run all tests.
+2. Use "livetime test" to run all tests.
 
 3. If something is not working as expected, analyze the output of the tests and fix the problem.
 

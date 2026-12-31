@@ -7,7 +7,7 @@ disable-model-invocation: true
 ---
 # Find and Fix a Problem
 
-1. Use "npm run test" to run all tests and analyze the output carefully.
+1. Use "livetime test" to run all tests and analyze the output carefully.
 
 2. Analyze the code carefully to find all possible causes of the problem.
 
@@ -19,7 +19,7 @@ disable-model-invocation: true
 
 Player
 	tick
-		positon += direction
+		position += direction
 		print "{this} moved in {direction} to {position}"
 
 		let cell = getCellAt position

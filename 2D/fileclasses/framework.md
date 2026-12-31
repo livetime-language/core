@@ -54,7 +54,7 @@ tick
 Write unit tests that cover the complete specification and all edges cases.
 Put tests in static test class "tests" in "tests" folder. Mark test functions with "test" keyword. Use any character in their name.
 Test classes have access to all members of all classes (including private).
-Use 'livetime test' to run tests.
+Use 'livetime test' to run unit tests. Use the tool build_and_test to build and run the game and to check how it looks and plays.
 Use 'livetime test --output-passing-tests --filter="Menu:"' to check the output of specific tests.
 
 static test class tests
