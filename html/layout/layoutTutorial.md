@@ -282,7 +282,7 @@ drawButtons: PanelSwitcher switcher, bool left
 
 - `tabColor`: color of the tabs (the shown one is filled) and of the drop previews.
 - `dividerColor`: color of the edges.
-- `minimumSize`: the smallest size resizing allows.
+- `minimumSize`: the smallest size resizing allows, also the smallest width of a column with an `autoWidth` panel.
 
 ```
 Layout layout = {panels:allPanels, tabColor:app.primaryColor, dividerColor:#00000018}

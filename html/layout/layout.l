@@ -52,7 +52,7 @@ Layout
 	string	closeIcon = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"	// The cross of a switcher (dismissShownPanel), drawn in tabColor
 	Color	tabColor = #004979
 	Color	dividerColor = #00000018
-	float	minimumSize = 120	// Resizing keeps nodes at least this wide or high
+	float	minimumSize = 120	// Resizing keeps nodes at least this wide or high, a column with an autoWidth panel is at least this wide
 	PanelSwitcher	mainSwitcher	// The largest switcher that isn't a sidebar's, measured after each draw
 	PanelSwitcher	activeSwitcher	// The switcher that has the keyboard focus or was clicked last, not one of a sidebar (Panel.tabTogglesVisibility): new panels go there
 	bool	tracksActiveSwitcher
@@ -301,7 +301,8 @@ Layout
 		LayoutNode[] shown = split.children.filter(isNodeShown(., all))
 		return split.vertical ? shown.any(isAutoWidth(., all)) : shown.length > 0 and shown.none(not isAutoWidth(., all))
 
-	// Draws the node with the css property flex its split gives it
+	// Draws the node with the css property flex its split gives it. The content of a node without autoWidth doesn't count towards its width
+	// (contain), so it can't widen a column with autoWidth
 	void drawNode: LayoutNode node, Panel[] all, string flex
 		if node is PanelSplit then drawSplit cast node, all, flex
 		else if node is PanelSwitcher then drawSwitcher cast node, all, flex
@@ -309,16 +310,18 @@ Layout
 			FixedPanelPlace place = cast node
 			Panel panel = findPanel(place.key, all)
 			visiblePanels.add panel
-			div class:"layoutNode", display:flex, flex, minWidth:0, minHeight:0, position:relative
+			div class:"layoutNode", display:flex, flex, contain:panel.autoWidth ? "" : "inline-size", minWidth:0, minHeight:0, position:relative
 				panel.draw
 				drawDropZone node, centerAllowed:false
 
 	// The nodes that show panels with an edge between each two of them. The largest one takes the space the others leave, the others have
-	// their sizes (less if there isn't enough space), those of autoWidth the width of their content
+	// their sizes (less if there isn't enough space), those of autoWidth the width of their content. A panel above or below
+	// one with autoWidth gets its width, but at least minimumSize: that one may have no content
 	void drawSplit: PanelSplit split, Panel[] all, string flex
 		LayoutNode[] shown = split.children.filter(isNodeShown(., all))
 		LayoutNode largest = (shown.filter(split.vertical or not isAutoWidth(., all))).withMax(.size)
-		div class:"layoutNode", display:flex, flexDirection:split.vertical ? column : row, flex, minWidth:0, minHeight:0
+		bool autoWidth = isAutoWidth(split, all)
+		div class:"layoutNode", display:flex, flexDirection:split.vertical ? column : row, flex, contain:autoWidth ? "" : "inline-size", minWidth:autoWidth and split.vertical and shown.length > 1 ? minimumSize : 0, minHeight:0
 			// Where nothing takes the dragged tab, it goes nowhere (the places that take it stop the event)
 			onDragOver:
 				if split == root and drag?.layout == this and drag.target
@@ -361,7 +364,7 @@ Layout
 		PanelDropTarget target = drag?.layout == this and drag.target?.node == switcher and drag.target.position == Tab ? drag.target : null
 		// Over tabs, the dragged tab leaves its switcher and a preview with its size shows where it would go
 		string liftedKey = drag?.layout == this and drag.target?.position == Tab ? drag.key : ""
-		HTMLElement element = column class:"layoutNode", flex, overflow:hidden, minWidth:0, minHeight:0, margin:{5 0 8 0}, gap:9
+		HTMLElement element = column class:"layoutNode", flex, contain:"inline-size", overflow:hidden, minWidth:0, minHeight:0, margin:{5 0 8 0}, gap:9
 			// Header, as high as its buttons: the switcher cuts off what is higher
 			// Beside the tabs, the tab goes after the last one
 			row gap:8, alignItems:center, height:30, flexShrink:0, margin:{0 8 0 14}

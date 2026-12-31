@@ -587,6 +587,7 @@ importance:5 dynamic Style
 	//     div "Text with box shadow", boxShadow:{offset:{8,8}, blur:50, spread:10, color:#c0c0c0}
 	BoxShadow boxShadow
 	string boxSizing // Allows you to define certain elements to fit an area in a certain way
+	string contain // Makes the size, layout or painting of an element independent of the rest of the page, e.g. "inline-size": its content doesn't affect its width
 	string captionSide // The position of the table caption
 	Color caretColor // The caret/cursor color of an element. You can use a color literal to define a color, e.g. caretColor:#ff0000
 	string clear // The position of the element relative to floating objects
