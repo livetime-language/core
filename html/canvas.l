@@ -130,6 +130,19 @@ Canvas
 		this.context.stroke(new Path2D(path))
 		this.context.restore()
 
+	// Fill the area of an SVG path (the d attribute of a path element). The path is scaled and its origin is at pos
+	js void fillPath: string path
+		              Vector2 pos
+		              float scale = 1
+		              Color color = black
+		this.context.save()
+		this.context.translate(pos.x, pos.y)
+		this.context.scale(scale, scale)
+		// Not with setFillStyle: restore brings back the style before it, which setFillStyle still remembers
+		this.context.fillStyle = color.colorString
+		this.context.fill(new Path2D(path))
+		this.context.restore()
+
 	// Draw text, pos is the left end of its baseline
 	js void drawText: implicit string text
 		              Vector2 pos
